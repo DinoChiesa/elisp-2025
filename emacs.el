@@ -41,56 +41,18 @@
 (setq inhibit-splash-screen t)
 (setq initial-scratch-message ";;;  -*- lexical-binding: t; -*-\n;; scratch buffer\n")
 
-;;(setq debug-on-error t) ;; why?
+;;(setq debug-on-error t)
 
-;; 20251011-1123
-;; On Windows
-;; when using `install-package'
-;; Failed to verify signature archive-contents.sig:
-;; gpg: keyblock resource '/c/users/dpchi/c:/users/dpchi/.emacs.d/elpa/gnupg/pubring.kbx': No such file or directory
-;;
-;; Pay attention: that path is mangled.
-;; https://www.reddit.com/r/emacs/comments/ymzw78/windows_elpa_gnupg_and_keys_problems/
-;;
-;; Setting package-gnupghome-dir to a "WSL" type form, seems to solve it.
-;; eg "/c/users/dpchi/.emacs.d/elpa/gnupg/"
-;;
-
-;; 20260213-1422
-;; When trying to decrypt with gpg in dired, I am getting a related error:
-;; Error while decrypting with "c:/Program Files/Git/usr/bin/gpg.exe":
-;;
-;; gpg: keyblock resource '/c/Users/dpchi/.emacs.d/elpa/gnupg/c:\\users\\dpchi\\.gnupg/pubring.kbx': No such file or directory
-;;
-;; Running gpg from the command line also gives me odd results:
-;;
-;;   Home: /c/Users/dpchi/c:\users\dpchi\.gnupg
-;;
-;; Setting env var GNUPGHOME to "/c/Users/dpchi/.gnupg" seems to avoid THAT.
-;; Not sure if it will avoid the other error.
-;;
-;; Separately, there was an update from Stephen Monnier to the
-;; gnu-elpa-keyring-update package (v2025.10.1 from 2025-Oct-09).
-;; There may have been a problem that was more general. In any case, my tests
-;; subsequent to that, shows that I still need this, so for now it's staying.
-;;
-;; TODO: (maybe) consolidate all the Windows-specific stuff into one section.
 (defun dino-is-work-system ()
   "returns non-nil if the system is a work system"
   (member (system-name) '("dpchiesa.c.googlers.com" "dchiesa35")))
 
-(when (dino-is-work-system)
+(when (and (dino-is-work-system) (not (eq system-type 'windows-nt)))
   (require 'google)
   ;; for jetski, later
   (add-to-list 'load-path
                "/usr/share/emacs/site-lisp/emacs-google-config/devtools/editors/emacs/jetski/elisp"))
 
-(if (eq system-type 'windows-nt)
-    (setopt package-gnupghome-dir
-            (concat
-             (replace-regexp-in-string "c:/" "/c/"
-                                       (replace-regexp-in-string "\\\\" "/" (getenv "HOME")))
-             "/.emacs.d/elpa/gnupg")))
 
 ;;(defvar dpc/hostname (system-name)
 ;;  "The hostname of the machine Emacs is running on.")
@@ -142,10 +104,8 @@
       )
   )
 
-;; (concat
-;;  (replace-regexp-in-string "\\\\" "/" (getenv "HOME")) "/.emacs.d/elpa/gnupg")
 
-;; To make sure unicode chars are retained in this file.
+;; To make sure unicode chars are retained in edited files.
 (set-language-environment 'utf-8)
 (set-default-coding-systems 'utf-8)
 (set-selection-coding-system 'utf-8)
@@ -202,7 +162,7 @@
 (setq python-shell-interpreter "python") ;; not python3
 (setq-default show-trailing-whitespace t)
 (setq-default fill-column 80)
-(setq tramp-use-connection-share nil) ;; set this before tramp is loaded, to use settings from ~/.ssh/config
+(setq tramp-use-connection-share nil) ;; tell tramp to use settings from ~/.ssh/config
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -257,10 +217,6 @@
 (use-package dash
   :ensure t)
 
-;; (use-package memoize
-;;   :defer t
-;;   :ensure t)
-
 (use-package xr
   :defer t
   :ensure t)
@@ -268,8 +224,7 @@
 ;; not sure if this qualifies as "must have", but w.e.
 (use-package el-xeger
   :defer t
-  :autoload (el-xeger-from-rx el-xeger-from-exp)
-  )
+  :autoload (el-xeger-from-rx el-xeger-from-exp))
 
 (use-package bm
   ;; visual bookmarks.  bm-toggle to use them.
@@ -322,6 +277,7 @@
 (use-package peggy-mode
   :load-path "~/elisp"
   :if (locate-library "peggy-mode")
+  :defer t
   :pin manual
   :commands (peggy-mode))
 
@@ -377,15 +333,6 @@
 
 (setq temporary-file-directory (if (eq system-type 'windows-nt) "c:/tmp" "/tmp"))
 
-;; ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; ;; To make sure we transmit kill to clipboard, and yank from clipboard.
-;; ;; This does not work unless I have an X-server enabled!
-;; (use-package xclip
-;;   :if (not (display-graphic-p))
-;;   :ensure t
-;;   :config (xclip-mode 1))
-
-
 ;; 20260131-1235
 ;; Add paths to exec-path and PATH without duplication.
 (if-let* ((this-script-dir (file-name-directory load-file-name))
@@ -405,8 +352,6 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; apheleia - clever code reformatting for multiple languages.
 ;;
-;; https://github.com/radian-software/apheleia
-;;
 ;; It runs code formatters on after-save-hook, and then resaves only if there
 ;; are changes. It does its best to preserve cursor location across these changes. Sweet.
 ;; Works on java-mode js-mode css-mode sh-mode csharp-mode...
@@ -420,7 +365,6 @@
 ;; apheleia to work. This is done just above. Separately, we need the
 ;; appropriate apheleia formatter to be configured and available.
 ;;
-
 (use-package apheleia
   :ensure t
   :defer t
@@ -549,9 +493,8 @@
   (setf (alist-get 'csharp-ts-mode apheleia-mode-alist) 'csharpier)
   )
 
-
 ;; 20260830-0948
-;; in place of company-mode which is apparently out of date.
+;; in place of company-mode which is apparently very 2018
 (use-package corfu
   :ensure t
   :custom
@@ -578,49 +521,6 @@
   ;; openssl utility. Untested on Windows as yet.
   :defer 36
   :ensure t)
-
-
-;; 20260704-1538
-;; This supposedly supplants visible-auto-revert:
-;; (Moved Dired auto-revert setup to dc-dired.el)
-
-;; 20260704-1540
-;; Removed in favor of a built-in configuration
-;; (use-package visible-auto-revert
-;;   ;; A layer on top of auto-revert-mode, It reverts only those buffers that are
-;;   ;; currently _displayed_. For diagnostics:
-;;   ;; M-x visible-auto-revert-status  - Show current monitoring status
-;;   :vc (:url "https://github.com/kn66/visible-auto-revert.el.git"
-;;        :rev :newest
-;;        :main-file "visible-auto-revert.el"
-;;        :branch "main")
-;;   :config
-;;   ;; It is a global minor mode. You do not need to enable it for each buffer.
-;;   ;; It intelligently manages which buffers get auto-revert-mode.
-;;   (visible-auto-revert-mode +1)
-;;   (setq auto-revert-verbose t ; let us know when it happens
-;;         ;;auto-revert-use-notify nil ; nil=use polling, not inotify (why?)
-;;         auto-revert-stop-on-user-input nil
-;;         ;; Only prompts for confirmation when buffer is unsaved.
-;;         revert-without-query (list "."))
-;;   )
-
-;; 20260226-1345 - TODO: Delete this eventually. I do not need this
-;; if visible-auto-revert works as expected.
-;;
-;; (use-package lazy-revert
-;;   ;; A layer on top of auto-revert-mode, It reverts only those buffers that
-;;   ;; are currently _displayed_, and only when switching buffers. For all
-;;   ;; others, flag them and revert when they get displayed. Performs better
-;;   ;; when there are many buffers.
-;;   :ensure nil
-;;   :vc (:url "https://github.com/yilin-zhang/lazy-revert"
-;;        :rev :newest
-;;        :main-file "lazy-revert.el"
-;;        :branch "master")
-;;   :hook (after-init . lazy-revert-mode)
-;;   :config
-;; )
 
 (use-package uniline
   ;; Easily make line drawings with unicode symbols.
@@ -654,7 +554,6 @@
   (when (and (boundp 'apheleia-formatters)
              (alist-get 'rego-mode apheleia-mode-alist))
     (apheleia-mode)))
-
 
 (use-package rego-mode
   ;; OPA configuration language. As of 20250312-0217,
@@ -695,17 +594,18 @@
 ;;              '(lua "git@github.com:tree-sitter-grammars/tree-sitter-lua.git"))
 
 (use-package hl-line
-  ;;:defer 9
   :config
   (set-face-attribute 'hl-line nil :background "gray20" :inherit nil)
   (global-hl-line-mode))
 
 
 ;; 20260829-2253
-;; The following fn , coupled with recursive minibuffer, allows us to
-;; view the completion category. To use, open the minibuffer, then M-: (eval-expression)
-;; and use (prot-common-completion-category), and it will tell you "buffer" or "file" etc.
-(defun prot-common-completion-category ()
+;; The following fn is usable for diagnostics. When used with recursive
+;; minibuffer, allows us to view the completion category. To use, open the
+;; minibuffer, then M-: (eval-expression) and use
+;; (prot/common-completion-category), and it will tell you "buffer" or "file"
+;; etc.
+(defun prot/common-completion-category ()
   "Return completion category."
   (when-let* ((window (active-minibuffer-window)))
     (with-current-buffer (window-buffer window)
@@ -926,7 +826,6 @@ Attach this fn to the latter to ensure settings do not get stomped."
   )
 
 
-
 (use-package g4-status
   :when (dino-is-work-system)
   :load-path "~/elisp"
@@ -978,10 +877,10 @@ displayed, it uses the default window-splitting behavior of
 (use-package flycheck
   :ensure t
   :defer 23
-  :config (progn
-            ;;(add-hook 'after-init-hook #'global-flycheck-mode)
-            (setq-default flycheck-disabled-checkers '(emacs-lisp-checkdoc))
-            ))
+  :config
+  ;;(add-hook 'after-init-hook #'global-flycheck-mode)
+  (setq-default flycheck-disabled-checkers '(emacs-lisp-checkdoc))
+  )
 
 ;; ;; for diagnosing flycheck checks (any mode)
 ;; (defun dpc/flycheck-command-logger (lst)
@@ -999,7 +898,7 @@ displayed, it uses the default window-splitting behavior of
     (eglot-ensure)))
 
 
-(defcustom dinos-project-root-markers
+(defcustom dino/project-root-markers
   '("pyproject.toml" "package.json" "pyrightconfig.json" ".project" ".git")
   "Files or directories that indicate the root of a project. Supports
 eglot, especially with python files."
@@ -1009,7 +908,7 @@ eglot, especially with python files."
 (defun dino/project-root-p (dirpath)
   "Check if the current DIRPATH has any of the project root markers."
   (catch 'found
-    (dolist (marker dinos-project-root-markers)
+    (dolist (marker dino/project-root-markers)
       (when (file-exists-p (file-name-concat dirpath marker))
         (throw 'found marker)))))
 
@@ -1069,11 +968,14 @@ eglot, especially with python files."
 
   ;; 20260404 - python: use Basedpyright via uvx for full intelligence and M-. support.
   ;;
-  ;; 20260704 - this seems to be correct, but on first startup of a new version it can
+  ;; 20260704 - this command is correct, but on first startup of a new version it can
   ;; take longer than 30s to install on my meager personal PC.  So one might need to
   ;; "pre-run" the command  'uvx --from basedpyright basedpyright-langserver --stdio'
   ;; in the working directory, before using eglot in emacs with a python buffer.
   ;; If not, the symptom in emacs is an apparent hang on opening the python buffer.
+  ;;
+  ;; 20261128 - I also added ty LSP (works with PEP-723) as an option
+  ;;
   (add-to-list 'eglot-server-programs
                '((python-mode python-ts-mode) . ("uvx" "--from" "basedpyright" "basedpyright-langserver" "--stdio")))
 

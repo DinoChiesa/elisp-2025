@@ -129,4 +129,45 @@ there (and xargs, etc)."
 (when (find-font (font-spec :name "Segoe UI Emoji"))
   (set-fontset-font t 'emoji (font-spec :family "Segoe UI Emoji") nil 'prepend))
 
+
+
+;; 20251011-1123
+;; On Windows
+;; when using `install-package'
+;; Failed to verify signature archive-contents.sig:
+;; gpg: keyblock resource '/c/users/dpchi/c:/users/dpchi/.emacs.d/elpa/gnupg/pubring.kbx': No such file or directory
+;;
+;; Pay attention: that path is mangled.
+;; https://www.reddit.com/r/emacs/comments/ymzw78/windows_elpa_gnupg_and_keys_problems/
+;;
+;; Setting package-gnupghome-dir to a "WSL" type form, seems to solve it.
+;; eg "/c/users/dpchi/.emacs.d/elpa/gnupg/"
+;;
+
+;; 20260213-1422
+;; When trying to decrypt with gpg in dired, I am getting a related error:
+;; Error while decrypting with "c:/Program Files/Git/usr/bin/gpg.exe":
+;;
+;; gpg: keyblock resource '/c/Users/dpchi/.emacs.d/elpa/gnupg/c:\\users\\dpchi\\.gnupg/pubring.kbx': No such file or directory
+;;
+;; Running gpg from the command line also gives me odd results:
+;;
+;;   Home: /c/Users/dpchi/c:\users\dpchi\.gnupg
+;;
+;; Setting env var GNUPGHOME to "/c/Users/dpchi/.gnupg" seems to avoid THAT.
+;; Not sure if it will avoid the other error.
+;;
+;; Separately, there was an update from Stephen Monnier to the
+;; gnu-elpa-keyring-update package (v2025.10.1 from 2025-Oct-09).
+;; There may have been a problem that was more general. In any case, my tests
+;; subsequent to that, shows that I still need this, so for now it's staying.
+;;
+
+(setopt package-gnupghome-dir
+        (concat
+         (replace-regexp-in-string "c:/" "/c/"
+                                   (replace-regexp-in-string "\\\\" "/" (getenv "HOME")))
+         "/.emacs.d/elpa/gnupg"))
+
+
 (provide 'dpc-sys-windows-nt)
