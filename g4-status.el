@@ -515,8 +515,7 @@ for confirmation."
           (if (not untracked)
               (message "No untracked files in selected region")
             (let ((count (length untracked)))
-              (if (or (not g4-status-confirm-actions)
-                      (y-or-n-p (format "Delete %d untracked file(s)? " count)))
+              (if (y-or-n-p (format "Delete %d untracked file(s)? " count))
                   (progn
                     (dolist (item untracked)
                       (delete-file (car item)))
@@ -527,8 +526,7 @@ for confirmation."
       (let ((file (g4-status-get-file-at-point))
             (type (g4-status-get-file-type-at-point)))
         (if (and file (eq type 'untracked))
-            (if (or (not g4-status-confirm-actions)
-                    (y-or-n-p (format "Delete %s? " (file-name-nondirectory file))))
+            (if (y-or-n-p (format "Delete %s? " (file-name-nondirectory file)))
                 (progn
                   (delete-file file)
                   (message "Deleted %s" (file-name-nondirectory file))
