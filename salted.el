@@ -165,6 +165,14 @@ only if the utility exits with status 0."
   nil nil
   '(".salted\\'")
   (list (lambda ()
+          (auto-save-mode -1)
+          (set (make-local-variable 'salted--salt-file-passphrase) (read-passwd "passphrase: "))
+          (set-buffer-file-coding-system 'no-conversion t)
+          (salted-decrypt-buffer salted--salt-file-passphrase)
+          (goto-char (point-min))
+          (set (make-local-variable 'salted--saved-position) (point))
+          (set-buffer-modified-p nil)
+
           (add-hook 'before-save-hook
                     (lambda ()
                       (setq salted--saved-position (point))
@@ -177,16 +185,8 @@ only if the utility exits with status 0."
                       (salted-decrypt-buffer salted--salt-file-passphrase)
                       (goto-char salted--saved-position)
                       (set-buffer-modified-p nil)
-                      (auto-save-mode nil))
-                    nil t)
-
-          (set (make-local-variable 'salted--salt-file-passphrase) (read-passwd "passphrase: "))
-          (set-buffer-file-coding-system 'no-conversion t)
-          (salted-decrypt-buffer salted--salt-file-passphrase)
-          (goto-char (point-min))
-          (set (make-local-variable 'salted--saved-position) (point))
-          (auto-save-mode nil)
-          (set-buffer-modified-p nil)))
+                      (auto-save-mode -1))
+                    nil t)))
   "Mode for salted encrypted files")
 
 (provide 'salted)
