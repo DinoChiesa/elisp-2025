@@ -405,19 +405,34 @@ point's column."
         (dc-edit/shell-command-on-buffer command)
         (goto-char orig-point)))))
 
+(defun dc-edit--format-buffer-with-command (program &rest args)
+  "Filter the current buffer through PROGRAM with ARGS, replacing on exit 0."
+  (let ((source-buf (current-buffer))
+        (saved-point (point)))
+    (with-temp-buffer
+      (let* ((out-buf (current-buffer))
+             (exit-code
+              (with-current-buffer source-buf
+                (apply #'call-process-region
+                       (point-min) (point-max)
+                       program nil out-buf nil args))))
+        (if (zerop exit-code)
+            (with-current-buffer source-buf
+              (replace-buffer-contents out-buf)
+              (goto-char (min saved-point (point-max))))
+          (error "%s failed (exit %d): %s"
+                 (file-name-nondirectory program)
+                 exit-code
+                 (string-trim (buffer-string))))))))
+
 (defun dc-edit/nclfmt-buffer ()
   "Run nclfmt on the current buffer."
   (interactive)
   (if-let* ((fname (buffer-file-name))
             (_ (or (s-ends-with? ".ncl" fname)
                    (s-ends-with? ".blueprint" fname))))
-      (if-let* ((nclfmt-cmd (executable-find "nclfmt"))
-                (_ (file-exists-p nclfmt-cmd)))
-          (let* ((command (format "%s --in_place %s" nclfmt-cmd fname))
-                 (saved-point (point)))
-            (message "nclfmt-buffer command: %s" command)
-            (dc-edit/shell-command-on-buffer command)
-            (goto-char saved-point))
+      (if-let* ((nclfmt-cmd (executable-find "nclfmt")))
+          (dc-edit--format-buffer-with-command nclfmt-cmd "-")
         (message "Cannot find nclfmt"))
     (message "Not a .ncl file")))
 
@@ -426,13 +441,8 @@ point's column."
   (interactive)
   (if-let* ((fname (buffer-file-name))
             (_ (s-ends-with? ".pp" fname)))
-      (if-let* ((gclfmt-cmd (executable-find "gclfmt"))
-                (_ (file-exists-p gclfmt-cmd)))
-          (let* ((command (format "%s -w %s" gclfmt-cmd fname))
-                 (saved-point (point)))
-            (message "gclfmt-buffer command: %s" command)
-            (dc-edit/shell-command-on-buffer command)
-            (goto-char saved-point))
+      (if-let* ((gclfmt-cmd (executable-find "gclfmt")))
+          (dc-edit--format-buffer-with-command gclfmt-cmd "--input_filename" fname)
         (message "Cannot find gclfmt"))
     (message "Not a .pp file")))
 
