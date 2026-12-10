@@ -824,19 +824,6 @@
          )
   )
 
-(use-package consult
-  ;; a nifty sort of "rg for my current buffer", ux alternative to isearch
-  :commands (consult-line)
-  :ensure t
-  ;;:defer t
-  :bind (:map global-map
-         ("C-c ?" . consult-line))
-  :config
-  ;; 20251214-1130 - I forget what this does and why I added it.
-  (setq completion-in-region-function #'consult-completion-in-region)
-  )
-
-
 (use-package marginalia
   ;; A complement to icomplete-vertical-mode. Displays annotations adjacent to
   ;; completions in the minibuffer.  For commands, it displays the docstring and
@@ -852,6 +839,18 @@
 
   :config
   (marginalia-mode))
+
+(use-package consult
+  ;; a nifty sort of "rg for my current buffer", ux alternative to isearch
+  :commands (consult-line)
+  :ensure t
+  ;;:defer t
+  :bind (:map global-map
+         ("C-c ?" . consult-line))
+  :config
+  ;; 20251214-1130 - I forget what this does and why I added it.
+  (setq completion-in-region-function #'consult-completion-in-region)
+  )
 
 (use-package electric-operator
   ;; for smart insertion of ++ and == and += etc, replaces smart-op.
@@ -5008,12 +5007,18 @@ Enable `recentf-mode' if it isn't already."
 
 ;; In case I ever want to start a server:
 (setq server-name "server")
-(server-force-delete)
-;; clean stale server entries:
-(when (file-directory-p server-auth-dir)
-  (dolist (name (directory-files server-auth-dir nil "^[^.]"))
-    (unless (eq t (server-running-p name))
-      (delete-file (expand-file-name name server-auth-dir)))))
+
+(defun dino-server-force-delete ()
+  "Force-delete the Emacs server socket and remove any stale server auth files."
+  (interactive)
+  (require 'server)
+  (server-force-delete)
+  ;; clean stale server entries:
+  (when (file-directory-p server-auth-dir)
+    (dolist (name (directory-files server-auth-dir nil "^[^.]"))
+      (unless (eq t (server-running-p name))
+        (delete-file (expand-file-name name server-auth-dir)))))
+  (message "Deleted Emacs server \"%s\" and cleaned stale entries." server-name))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
