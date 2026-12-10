@@ -41,56 +41,18 @@
 (setq inhibit-splash-screen t)
 (setq initial-scratch-message ";;;  -*- lexical-binding: t; -*-\n;; scratch buffer\n")
 
-;;(setq debug-on-error t) ;; why?
+;;(setq debug-on-error t)
 
-;; 20251011-1123
-;; On Windows
-;; when using `install-package'
-;; Failed to verify signature archive-contents.sig:
-;; gpg: keyblock resource '/c/users/dpchi/c:/users/dpchi/.emacs.d/elpa/gnupg/pubring.kbx': No such file or directory
-;;
-;; Pay attention: that path is mangled.
-;; https://www.reddit.com/r/emacs/comments/ymzw78/windows_elpa_gnupg_and_keys_problems/
-;;
-;; Setting package-gnupghome-dir to a "WSL" type form, seems to solve it.
-;; eg "/c/users/dpchi/.emacs.d/elpa/gnupg/"
-;;
-
-;; 20260213-1422
-;; When trying to decrypt with gpg in dired, I am getting a related error:
-;; Error while decrypting with "c:/Program Files/Git/usr/bin/gpg.exe":
-;;
-;; gpg: keyblock resource '/c/Users/dpchi/.emacs.d/elpa/gnupg/c:\\users\\dpchi\\.gnupg/pubring.kbx': No such file or directory
-;;
-;; Running gpg from the command line also gives me odd results:
-;;
-;;   Home: /c/Users/dpchi/c:\users\dpchi\.gnupg
-;;
-;; Setting env var GNUPGHOME to "/c/Users/dpchi/.gnupg" seems to avoid THAT.
-;; Not sure if it will avoid the other error.
-;;
-;; Separately, there was an update from Stephen Monnier to the
-;; gnu-elpa-keyring-update package (v2025.10.1 from 2025-Oct-09).
-;; There may have been a problem that was more general. In any case, my tests
-;; subsequent to that, shows that I still need this, so for now it's staying.
-;;
-;; TODO: (maybe) consolidate all the Windows-specific stuff into one section.
 (defun dino-is-work-system ()
   "returns non-nil if the system is a work system"
   (member (system-name) '("dpchiesa.c.googlers.com" "dchiesa35")))
 
-(when (dino-is-work-system)
+(when (and (dino-is-work-system) (not (eq system-type 'windows-nt)))
   (require 'google)
   ;; for jetski, later
   (add-to-list 'load-path
                "/usr/share/emacs/site-lisp/emacs-google-config/devtools/editors/emacs/jetski/elisp"))
 
-(if (eq system-type 'windows-nt)
-    (setopt package-gnupghome-dir
-            (concat
-             (replace-regexp-in-string "c:/" "/c/"
-                                       (replace-regexp-in-string "\\\\" "/" (getenv "HOME")))
-             "/.emacs.d/elpa/gnupg")))
 
 ;;(defvar dpc/hostname (system-name)
 ;;  "The hostname of the machine Emacs is running on.")
@@ -142,10 +104,8 @@
       )
   )
 
-;; (concat
-;;  (replace-regexp-in-string "\\\\" "/" (getenv "HOME")) "/.emacs.d/elpa/gnupg")
 
-;; To make sure unicode chars are retained in this file.
+;; To make sure unicode chars are retained in edited files.
 (set-language-environment 'utf-8)
 (set-default-coding-systems 'utf-8)
 (set-selection-coding-system 'utf-8)
@@ -202,7 +162,7 @@
 (setq python-shell-interpreter "python") ;; not python3
 (setq-default show-trailing-whitespace t)
 (setq-default fill-column 80)
-(setq tramp-use-connection-share nil) ;; set this before tramp is loaded, to use settings from ~/.ssh/config
+(setq tramp-use-connection-share nil) ;; tell tramp to use settings from ~/.ssh/config
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -257,10 +217,6 @@
 (use-package dash
   :ensure t)
 
-;; (use-package memoize
-;;   :defer t
-;;   :ensure t)
-
 (use-package xr
   :defer t
   :ensure t)
@@ -268,8 +224,7 @@
 ;; not sure if this qualifies as "must have", but w.e.
 (use-package el-xeger
   :defer t
-  :autoload (el-xeger-from-rx el-xeger-from-exp)
-  )
+  :autoload (el-xeger-from-rx el-xeger-from-exp))
 
 (use-package bm
   ;; visual bookmarks.  bm-toggle to use them.
@@ -322,6 +277,7 @@
 (use-package peggy-mode
   :load-path "~/elisp"
   :if (locate-library "peggy-mode")
+  :defer t
   :pin manual
   :commands (peggy-mode))
 
@@ -377,15 +333,6 @@
 
 (setq temporary-file-directory (if (eq system-type 'windows-nt) "c:/tmp" "/tmp"))
 
-;; ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; ;; To make sure we transmit kill to clipboard, and yank from clipboard.
-;; ;; This does not work unless I have an X-server enabled!
-;; (use-package xclip
-;;   :if (not (display-graphic-p))
-;;   :ensure t
-;;   :config (xclip-mode 1))
-
-
 ;; 20260131-1235
 ;; Add paths to exec-path and PATH without duplication.
 (if-let* ((this-script-dir (file-name-directory load-file-name))
@@ -405,8 +352,6 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; apheleia - clever code reformatting for multiple languages.
 ;;
-;; https://github.com/radian-software/apheleia
-;;
 ;; It runs code formatters on after-save-hook, and then resaves only if there
 ;; are changes. It does its best to preserve cursor location across these changes. Sweet.
 ;; Works on java-mode js-mode css-mode sh-mode csharp-mode...
@@ -420,7 +365,6 @@
 ;; apheleia to work. This is done just above. Separately, we need the
 ;; appropriate apheleia formatter to be configured and available.
 ;;
-
 (use-package apheleia
   :ensure t
   :defer t
@@ -549,9 +493,8 @@
   (setf (alist-get 'csharp-ts-mode apheleia-mode-alist) 'csharpier)
   )
 
-
 ;; 20260830-0948
-;; in place of company-mode which is apparently out of date.
+;; in place of company-mode which is apparently very 2018
 (use-package corfu
   :ensure t
   :custom
@@ -569,7 +512,7 @@
   (setq corfu-popupinfo-delay '(0.5 . 0.2)))
 
 (use-package indent-bars
-  ;; helpful for yaml and json and etc.
+  ;; helpful for yaml, elisp, json and etc.
   :defer 19
   :ensure t )
 
@@ -578,49 +521,6 @@
   ;; openssl utility. Untested on Windows as yet.
   :defer 36
   :ensure t)
-
-
-;; 20260704-1538
-;; This supposedly supplants visible-auto-revert:
-;; (Moved Dired auto-revert setup to dc-dired.el)
-
-;; 20260704-1540
-;; Removed in favor of a built-in configuration
-;; (use-package visible-auto-revert
-;;   ;; A layer on top of auto-revert-mode, It reverts only those buffers that are
-;;   ;; currently _displayed_. For diagnostics:
-;;   ;; M-x visible-auto-revert-status  - Show current monitoring status
-;;   :vc (:url "https://github.com/kn66/visible-auto-revert.el.git"
-;;        :rev :newest
-;;        :main-file "visible-auto-revert.el"
-;;        :branch "main")
-;;   :config
-;;   ;; It is a global minor mode. You do not need to enable it for each buffer.
-;;   ;; It intelligently manages which buffers get auto-revert-mode.
-;;   (visible-auto-revert-mode +1)
-;;   (setq auto-revert-verbose t ; let us know when it happens
-;;         ;;auto-revert-use-notify nil ; nil=use polling, not inotify (why?)
-;;         auto-revert-stop-on-user-input nil
-;;         ;; Only prompts for confirmation when buffer is unsaved.
-;;         revert-without-query (list "."))
-;;   )
-
-;; 20260226-1345 - TODO: Delete this eventually. I do not need this
-;; if visible-auto-revert works as expected.
-;;
-;; (use-package lazy-revert
-;;   ;; A layer on top of auto-revert-mode, It reverts only those buffers that
-;;   ;; are currently _displayed_, and only when switching buffers. For all
-;;   ;; others, flag them and revert when they get displayed. Performs better
-;;   ;; when there are many buffers.
-;;   :ensure nil
-;;   :vc (:url "https://github.com/yilin-zhang/lazy-revert"
-;;        :rev :newest
-;;        :main-file "lazy-revert.el"
-;;        :branch "master")
-;;   :hook (after-init . lazy-revert-mode)
-;;   :config
-;; )
 
 (use-package uniline
   ;; Easily make line drawings with unicode symbols.
@@ -654,7 +554,6 @@
   (when (and (boundp 'apheleia-formatters)
              (alist-get 'rego-mode apheleia-mode-alist))
     (apheleia-mode)))
-
 
 (use-package rego-mode
   ;; OPA configuration language. As of 20250312-0217,
@@ -695,17 +594,18 @@
 ;;              '(lua "git@github.com:tree-sitter-grammars/tree-sitter-lua.git"))
 
 (use-package hl-line
-  ;;:defer 9
   :config
   (set-face-attribute 'hl-line nil :background "gray20" :inherit nil)
   (global-hl-line-mode))
 
 
 ;; 20260829-2253
-;; The following fn , coupled with recursive minibuffer, allows us to
-;; view the completion category. To use, open the minibuffer, then M-: (eval-expression)
-;; and use (prot-common-completion-category), and it will tell you "buffer" or "file" etc.
-(defun prot-common-completion-category ()
+;; The following fn is usable for diagnostics. When used with recursive
+;; minibuffer, allows us to view the completion category. To use, open the
+;; minibuffer, then M-: (eval-expression) and use
+;; (prot/common-completion-category), and it will tell you "buffer" or "file"
+;; etc.
+(defun prot/common-completion-category ()
   "Return completion category."
   (when-let* ((window (active-minibuffer-window)))
     (with-current-buffer (window-buffer window)
@@ -925,7 +825,6 @@ Attach this fn to the latter to ensure settings do not get stomped."
   )
 
 
-
 (use-package g4-status
   :when (dino-is-work-system)
   :load-path "~/elisp"
@@ -977,10 +876,10 @@ displayed, it uses the default window-splitting behavior of
 (use-package flycheck
   :ensure t
   :defer 23
-  :config (progn
-            ;;(add-hook 'after-init-hook #'global-flycheck-mode)
-            (setq-default flycheck-disabled-checkers '(emacs-lisp-checkdoc))
-            ))
+  :config
+  ;;(add-hook 'after-init-hook #'global-flycheck-mode)
+  (setq-default flycheck-disabled-checkers '(emacs-lisp-checkdoc))
+  )
 
 ;; ;; for diagnosing flycheck checks (any mode)
 ;; (defun dpc/flycheck-command-logger (lst)
@@ -998,7 +897,7 @@ displayed, it uses the default window-splitting behavior of
     (eglot-ensure)))
 
 
-(defcustom dinos-project-root-markers
+(defcustom dino/project-root-markers
   '("pyproject.toml" "package.json" "pyrightconfig.json" ".project" ".git")
   "Files or directories that indicate the root of a project. Supports
 eglot, especially with python files."
@@ -1008,7 +907,7 @@ eglot, especially with python files."
 (defun dino/project-root-p (dirpath)
   "Check if the current DIRPATH has any of the project root markers."
   (catch 'found
-    (dolist (marker dinos-project-root-markers)
+    (dolist (marker dino/project-root-markers)
       (when (file-exists-p (file-name-concat dirpath marker))
         (throw 'found marker)))))
 
@@ -1068,11 +967,14 @@ eglot, especially with python files."
 
   ;; 20260404 - python: use Basedpyright via uvx for full intelligence and M-. support.
   ;;
-  ;; 20260704 - this seems to be correct, but on first startup of a new version it can
+  ;; 20260704 - this command is correct, but on first startup of a new version it can
   ;; take longer than 30s to install on my meager personal PC.  So one might need to
   ;; "pre-run" the command  'uvx --from basedpyright basedpyright-langserver --stdio'
   ;; in the working directory, before using eglot in emacs with a python buffer.
   ;; If not, the symptom in emacs is an apparent hang on opening the python buffer.
+  ;;
+  ;; 20261128 - I also added ty LSP (works with PEP-723) as an option
+  ;;
   (add-to-list 'eglot-server-programs
                '((python-mode python-ts-mode) . ("uvx" "--from" "basedpyright" "basedpyright-langserver" "--stdio")))
 
@@ -1361,22 +1263,18 @@ server program."
   (dc-paths/setup-shmode-for-apheleia)
   (modify-syntax-entry ?_ "w")
 
-  (setq flymake-shellcheck-allow-external-files t) ;; pass -x to shellcheck
+  (setq flymake-shellcheck-allow-external-files t)) ;; pass -x to shellcheck
 
-  (let ((local-map (current-local-map))) ;; one of {sh-mode-map, bash-ts-mode-map}
-    (when local-map
-      (mapc (lambda (binding)
-              (define-key local-map (kbd (car binding)) (cdr binding)))
-            '(("M-TAB"   . completion-at-point)
-              ("C-c :"   . sh-set-shell)
-              ("ESC #"   . dc-edit/indent-buffer)
-              ("C-c ! l" . dino/toggle-flymake-diagnostics)
-              ("C-c C-g" . dc-edit/shfmt-buffer) ;; theoretically unnecessary with apheleia
-              ("C-c C-c" . comment-region)
-              )))))
-
-(add-hook 'sh-mode-hook 'dino-sh-mode-fn)
-(add-hook 'bash-ts-mode-hook 'dino-sh-mode-fn)
+(use-package sh-script
+  :ensure nil
+  :hook (sh-base-mode . dino-sh-mode-fn)
+  :bind (:map sh-base-mode-map
+         ("M-TAB"   . completion-at-point)
+         ("C-c :"   . sh-set-shell)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c ! l" . dino/toggle-flymake-diagnostics)
+         ("C-c C-g" . dc-edit/shfmt-buffer) ;; theoretically unnecessary with apheleia
+         ("C-c C-c" . comment-region)))
 
 (add-hook 'after-save-hook
           #'executable-make-buffer-file-executable-if-script-p)
@@ -1406,6 +1304,7 @@ server program."
         standard-indent 2
         indent-tabs-mode t) ;; golang prefers tabs, wow, ugh
 
+  ;; go-mode is external, so there is no shared go-base-mode-map.
   (let ((local-map (current-local-map))) ;; go-mode-map or go-ts-mode-map
     (when local-map
       (mapc (lambda (binding)
@@ -1947,6 +1846,7 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
 
 (use-package yaml-mode
   :defer t
+  :ensure t
   :init (defun dino-yaml-mode-fn ()
           "My hook for YAML mode"
           (interactive)
@@ -1957,12 +1857,8 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
           (define-key yaml-mode-map (kbd "C-c C-c")  #'comment-region)
           ;;(make-local-variable 'indent-tabs-mode)
           (setq indent-tabs-mode nil))
+  :config (require 'yaml-pretty-mode)
   :hook  dino-yaml-mode-fn )
-
-(use-package yaml-pretty-mode
-  :defer t
-  :load-path "~/elisp"
-  :commands (yaml-pretty-mode))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Typescript
@@ -2000,6 +1896,7 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
           (display-line-numbers-mode) ;; powershell-mode is not derived from prog-mode
           (apheleia-mode)
           (add-hook 'before-save-hook #'delete-trailing-whitespace nil t)
+          ;; powershell-mode is external, so there is no shared powershell-base-mode-map.
           (let ((local-map (current-local-map))) ;; powershell-mode-map / powershell-ts-mode-map
             (when local-map
               (mapc (lambda (binding)
@@ -2237,22 +2134,18 @@ more information."
 (use-package css-mode
   :defer t
   :ensure nil
+  :bind (:map css-base-mode-map
+         ("ESC C-R" . indent-region)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c C-c" . comment-region)
+         ("C-c C-w" . compare-windows)
+         ("ESC ."   . completion-at-point)
+         ("ESC C-i" . completion-at-point))
   :init (defun dino-css-mode-fn ()
           "My hook for CSS mode"
           (interactive)
           (setq css-indent-offset 2
                 completion-auto-help 'always)
-          (let ((local-map (current-local-map))) ;; css-mode-map probably
-            (when local-map
-              (mapc (lambda (binding)
-                      (define-key local-map (kbd (car binding)) (cdr binding)))
-                    '(("ESC C-R" . indent-region)
-                      ("ESC #"   . dc-edit/indent-buffer)
-                      ("C-c C-c" . comment-region)
-                      ("C-c C-w" . compare-windows)
-                      ("ESC ."   . completion-at-point)
-                      ("ESC C-i" . completion-at-point)
-                      ))))
 
           (turn-on-auto-revert-mode)
           (electric-pair-mode)
@@ -3890,13 +3783,14 @@ Does not consider word syntax tables.
 ;;
 
 (defun dino-elisp-mode-fn ()
-  (keymap-local-set "RET"      #'newline-and-indent)
-  (keymap-local-set "C-c C-c"  #'comment-region)
-  (keymap-local-set "ESC C-R"  #'indent-region)
-  (keymap-local-set "C-c e"    #'eval-buffer)
-  (keymap-local-set "C-c C-e"  #'eval-last-sexp) ;; trying something new
-  ;; (keymap-local-set "C-c C-e"  #'eval-region)
-  (keymap-local-set "C-x C-e"  #'byte-compile-file)
+  (dolist (binding '(("RET"     . newline-and-indent)
+                     ("C-c C-c" . comment-region)
+                     ("ESC C-R" . indent-region)
+                     ("C-c e"   . eval-buffer)
+                     ("C-c C-e" . eval-last-sexp) ;; trying something new
+                     ;; ("C-c C-e" . eval-region)
+                     ("C-x C-e" . byte-compile-file)))
+    (keymap-local-set (car binding) (cdr binding)))
 
   ;; never convert leading spaces to tabs:
   (setq indent-tabs-mode nil)
@@ -3907,11 +3801,10 @@ Does not consider word syntax tables.
   (flycheck-mode)
   (setq flycheck-emacs-lisp-load-path 'inherit) ;;flycheck should use my load path
   (add-hook 'before-save-hook 'delete-trailing-whitespace 0 t)
-  ;;(advice-remove 'calculate-lisp-indent #'efi~calculate-lisp-indent)
+  (when (locate-library "elisp-fix-indent")
+    (require 'elisp-fix-indent)
+    (advice-add #'calculate-lisp-indent :override #'efi/calculate-lisp-indent))
   )
-
-(require 'elisp-fix-indent)
-(advice-add #'calculate-lisp-indent :override #'efi/calculate-lisp-indent)
 
 
 ;; add (emacs-lisp-mode . lisp-indent) to apheleia-mode-alist
@@ -3956,26 +3849,6 @@ Does not consider word syntax tables.
   ;; python-mode is not a prog-mode!
   (require 'dc-python-extensions)
   (customize-set-variable 'python-indent-offset 2)
-  (let ((local-map (current-local-map))) ;; one of {python-mode-map, python-ts-mode-map}
-    (when local-map
-      (mapc (lambda (binding)
-              (define-key local-map (kbd (car binding)) (cdr binding)))
-            '(("ESC C-R" . indent-region) ;; not sure if useful in python
-              ("M-TAB"   . completion-at-point)
-              ("ESC #"   . dc-edit/indent-buffer)
-              ("C-c ! l" . dino/toggle-flymake-diagnostics)
-              ("C-c p f" . dc-pe/format) ;; should be unnecessary with apheleia
-              ("C-c p l" . dc-pe/lint)   ;; should be unnecessary with flymake
-              ("C-c p r" . dc-pe/refactor-multiline-imports)
-              ("C-c p u" . dc-pe/uv-run)
-              ;; TODO: add in "p4 edit FILENAME" as another command
-              ("C-c C-c" . comment-region)
-              ;; python-mode resets \C-c\C-w to  `python-check'.  Silly.
-              ("C-c C-w" . compare-windows)
-              ;; making underscore be "word syntax" obviates these next two bindings:
-              ;;("M-f"     . forward-symbol)
-              ;;("M-b"     . (lambda () (interactive) (forward-symbol -1)))
-              ))))
 
   (modify-syntax-entry ?_ "w")
   (set (make-local-variable 'indent-tabs-mode) nil)
@@ -4053,7 +3926,6 @@ Does not consider word syntax tables.
 
   (add-hook 'before-save-hook 'delete-trailing-whitespace 0 t)
 
-
   ;; try to keep placement of flymake diags ... at the bottom, and smallish.
   (add-to-list 'display-buffer-alist
                '("\\*Flymake diagnostics.*"
@@ -4098,26 +3970,38 @@ Does not consider word syntax tables.
   ;;                ;;
   ;;                ;; due to https://github.com/python/cpython/issues/71019
   ;;                '(python-base-mode . ("rass" "python") )))
+
+  ;; Unfortunately it does not work on windows, I think because of
+  ;; https://github.com/python/cpython/issues/71019 , which is a longstanding
+  ;; cpython bug.  logged as  https://github.com/joaotavora/rassumfrassum/issues/5
+  ;; 20260120-1544 - But joao made a fix, maybe this will now work:
+  ;;
+  ;; (add-to-list 'eglot-server-programs
+  ;;              (cons '(python-ts-mode python-mode)
+  ;;                         (string-split "uvx --from git+https://github.com/joaotavora/rassumfrassum.git python -m rassumfrassum python")))
   )
 
-;; Unfortunately it does not work on windows, I think because of
-;; https://github.com/python/cpython/issues/71019 , which is a longstanding
-;; cpython bug.  logged as  https://github.com/joaotavora/rassumfrassum/issues/5
-;; 20260120-1544 - But joao made a fix, maybe this will now work:
-;;
-;; (add-to-list 'eglot-server-programs
-;;              (cons '(python-ts-mode python-mode)
-;;                         (string-split "uvx --from git+https://github.com/joaotavora/rassumfrassum.git python -m rassumfrassum python")))
 
 
-;; 20251213-1844
-;; not sure if I also need this:
-;; (setq eglot-server-programs
-;;       (delq (assoc '(python-mode python-ts-mode) eglot-server-programs)
-;;             eglot-server-programs))
-
-
-(add-hook 'python-base-mode-hook #'dino-python-mode-fn)
+(use-package python
+  :hook (python-base-mode . dino-python-mode-fn)
+  :bind (:map python-base-mode-map
+         ("ESC C-R" . indent-region) ;; not sure if useful in python
+         ("M-TAB"   . completion-at-point)
+         ;; indent-buffer is probably unnecessary, given dc-pe/format
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c ! l" . dino/toggle-flymake-diagnostics)
+         ;; apheleia runs format automatically on save, this allows
+         ;; explicit formats
+         ("C-c p f" . dc-pe/format)
+         ("C-c p l" . dc-pe/lint)
+         ("C-c p c" . dc-pe/check)
+         ("C-c p s" . dc-pe/switch-python-lsp)
+         ("C-c p r" . dc-pe/refactor-multiline-imports)
+         ("C-c p u" . dc-pe/uv-run)
+         ("C-c C-c" . comment-region)
+         ;; python-mode resets \C-c\C-w to  `python-check'.  Silly.
+         ("C-c C-w" . compare-windows)))
 
 (with-eval-after-load 'apheleia
   ;; 20251025-1309
@@ -4169,7 +4053,7 @@ Does not consider word syntax tables.
           "--preview" "--enable-unstable-feature" "string_processing"
           "--stdin-filename" filepath "-"))
 
-  ;; 20260312-1044 - this is working, and should be used on work machine only.
+  ;; 20260312-1044 - this works; should be used on work machine only.
   (setf (alist-get 'pyformat apheleia-formatters)
         `("pyformat"
           ;;"-i" ;; omit -i to format stdin
@@ -4289,6 +4173,19 @@ counteracts that. "
       nil
     (self-insert-command (or arg 1))))
 
+(use-package js
+  :ensure nil
+  :bind (:map js-base-mode-map
+         ("ESC C-R" . indent-region)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c C-c" . comment-region)
+         ("C-c C-w" . compare-windows)
+         ("C-c C-k s" . dc-edit/camel-to-snakecase-word-at-point)
+         ("C-c C-k c" . dc-edit/snake-to-camelcase-word-at-point)
+         ("<TAB>" . js-indent-line)
+         ("C-<TAB>" . yas-expand)
+         ("SPC" . dino--maybe-space)))
+
 (defun dino-js-mode-fn ()
   ;; https://stackoverflow.com/a/15239704/48082
   (set (make-local-variable 'font-lock-multiline) t)
@@ -4301,20 +4198,6 @@ counteracts that. "
   (modify-syntax-entry ?_ "w")
 
   (keymap-local-unset "C-c C-k")
-  (let ((local-map (current-local-map))) ;; js-mode-map or js-ts-mode-map
-    (when local-map
-      (mapc (lambda (binding)
-              (define-key local-map (kbd (car binding)) (cdr binding)))
-            '(("ESC C-R" . indent-region)
-              ("ESC #"   . dc-edit/indent-buffer)
-              ("C-c C-c" . comment-region)
-              ("C-c C-w" . compare-windows)
-              ("C-c C-k s" . dc-edit/camel-to-snakecase-word-at-point)
-              ("C-c C-k c" . dc-edit/snake-to-camelcase-word-at-point)
-              ("<TAB>" . js-indent-line)
-              ("C-<TAB>" . yas-expand)
-              ("SPC" . dino--maybe-space)
-              ))))
 
   ;; Dino 20210127-1259 - trying to diagnose flycheck checker errors
   ;;
@@ -4495,13 +4378,6 @@ counteracts that. "
         'smart-compile-compile-command-in-comments-extension-list
         ".java")))
 
-
-  ;; 20241230 With apheleia-mode, the manual google-java-format is unnecessary. Apheleia does
-  ;; the work every time the file is saved.  But it may be that Apheleia is turned off, so having
-  ;; the ability to manually invoke google-java-format is still a good idea.
-
-  ;; remove trailing whitespace in C files
-  ;; http://stackoverflow.com/questions/1931784
   (add-hook 'before-save-hook 'delete-trailing-whitespace 0 t))
 
 (add-hook 'java-mode-hook 'dino-java-mode-fn)
@@ -4581,9 +4457,7 @@ counteracts that. "
   :config
   (setq salted--salt-file-utility
         (dc-paths/find-executable-in-paths
-         (if (eq system-type 'windows-nt)
-             "salt_file.exe"
-           "salt_file")
+         (if (eq system-type 'windows-nt) "salt_file.exe" "salt_file")
          '("~/bin" "~/go/src/github.com/DinoChiesa/salted"))))
 
 
@@ -4798,7 +4672,6 @@ counteracts that. "
               (setq key (substring key 0 -5)))
           (princ (format "%2d %20s %s\n" count key
                          (make-string count ?+))))))))
-
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
