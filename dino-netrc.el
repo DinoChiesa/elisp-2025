@@ -80,13 +80,12 @@
         (default-directory "~/")
         (element nil)
         (parse-alist nil))
-    (with-current-buffer (generate-new-buffer "*.netrc*")
+    (with-temp-buffer
       (insert-file-contents file)
       ;; (setq buffer-file-name file)
       ;; (setq default-directory (file-name-directory file))
       ;; (normal-mode t)
       ;; (run-hooks 'find-file-hook)
-      (setq buffer-file-name nil);; not clear why
       (goto-char (point-min))
       (while (search-forward-regexp "^[ \t]*#.*$" nil t)
         (replace-match ""))
@@ -94,8 +93,7 @@
       (skip-chars-forward " \t\r\n")
       (while (not (eobp))
         (and (setq element (dino-netrc-parse-group))
-             (push element parse-alist)))
-      (kill-buffer (current-buffer)))
+             (push element parse-alist))))
     parse-alist))
 
 (defun dino-netrc-basic-auth-header (username &optional password)
@@ -120,7 +118,7 @@ or
 
   (concat "Basic "
           (base64-encode-string
-           (concat username ":" password))))
+           (concat username ":" password) t)))
 
 (defun dino-netrc-basic-auth-creds (machine-name)
   "Retrieve a (USERNAME PASSWORD) list from .netrc for MACHINE-NAME.
