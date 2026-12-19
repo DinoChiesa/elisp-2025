@@ -11,7 +11,6 @@
 
 ;;; Code:
 
-(require 'subr-x)
 (require 'xml) ;; load before redefining xml-parse-tag-1 so ours wins
 (require 'nxml-mode nil t)
 
@@ -178,21 +177,24 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
 (defun dc-xml/pretty-print-region (begin end)
   "Pretty format XML markup in region between BEGIN and END."
   (interactive "r")
-  (save-excursion
-    (nxml-mode)
-    (goto-char begin)
-    (while (search-forward-regexp ">[ \t]*<[^/]" end t)
-      (backward-char 2) (insert "\n") (setq end (+ end 1)))
-    (goto-char begin)
-    (while (search-forward-regexp "<.*?/.*?>[ \t]*<" end t)
-      (backward-char) (insert "\n") (setq end (+ end 1)))
-    (goto-char begin)
-    (while (search-forward-regexp "\\(<\\([a-zA-Z][-:A-Za-z0-9]*\\)\\|['\"]\\) \\(xmlns[=:]\\)" end t)
-      (goto-char (match-end 0))
-      (backward-char 6) (insert "\n")
-      (setq end (+ end 1)))
-    (indent-region begin end nil)
-    (normal-mode))
+  (let ((orig-mode (unless (derived-mode-p 'nxml-mode) major-mode))
+        (end-marker (copy-marker end)))
+    (unwind-protect
+        (save-excursion
+          (when orig-mode (nxml-mode))
+          (goto-char begin)
+          (while (search-forward-regexp ">[ \t]*<[^/]" end-marker t)
+            (backward-char 2) (insert "\n"))
+          (goto-char begin)
+          (while (search-forward-regexp "<.*?/.*?>[ \t]*<" end-marker t)
+            (backward-char) (insert "\n"))
+          (goto-char begin)
+          (while (search-forward-regexp "\\(<\\([a-zA-Z][-:A-Za-z0-9]*\\)\\|['\"]\\) \\(xmlns[=:]\\)" end-marker t)
+            (goto-char (match-end 0))
+            (backward-char 6) (insert "\n"))
+          (indent-region begin end-marker nil)
+          (when orig-mode (funcall orig-mode)))
+      (set-marker end-marker nil)))
   (message "All indented!"))
 
 (defun dc-xml/pretty-print-buffer ()
@@ -210,27 +212,27 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
   (while (search-forward from-string nil t)
     (replace-match to-string nil t)))
 
-(defun dc-xml/escape-html-in-region (start end)
-  "Escape HTML special characters in region between START and END."
-  (interactive "r")
+(defun dc-xml--apply-pairs-in-region (start end pairs &optional reverse-dir)
+  "Apply string replacement PAIRS to region between START and END.
+When REVERSE-DIR is non-nil, replace cadr with car in reverse pair order."
   (save-excursion
     (save-restriction
       (narrow-to-region start end)
-      (mapc (lambda (elt)
-              (goto-char (point-min))
-              (dc-xml--replace-s-non-interactively (car elt) (cadr elt)))
-            dc-xml-html-escape-pairs))))
+      (dolist (elt (if reverse-dir (reverse pairs) pairs))
+        (goto-char (point-min))
+        (dc-xml--replace-s-non-interactively
+         (if reverse-dir (cadr elt) (car elt))
+         (if reverse-dir (car elt) (cadr elt)))))))
+
+(defun dc-xml/escape-html-in-region (start end)
+  "Escape HTML special characters in region between START and END."
+  (interactive "r")
+  (dc-xml--apply-pairs-in-region start end dc-xml-html-escape-pairs))
 
 (defun dc-xml/unescape-html-in-region (start end)
   "Unescape HTML entities in region between START and END."
   (interactive "r")
-  (save-excursion
-    (save-restriction
-      (narrow-to-region start end)
-      (mapc (lambda (elt)
-              (goto-char (point-min))
-              (dc-xml--replace-s-non-interactively (cadr elt) (car elt)))
-            dc-xml-html-escape-pairs))))
+  (dc-xml--apply-pairs-in-region start end dc-xml-html-escape-pairs t))
 
 (defvar dc-xml-escape-pairs '(("&" "&amp;")
                               ("<" "&lt;")
@@ -242,51 +244,46 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
 (defun dc-xml/unescape-xml-in-region (start end)
   "Replace XML entities with their characters in region between START and END."
   (interactive "r")
-  (save-excursion
-    (save-restriction
-      (narrow-to-region start end)
-      (mapc (lambda (elt)
-              (goto-char (point-min))
-              (dc-xml--replace-s-non-interactively (cadr elt) (car elt)))
-            dc-xml-escape-pairs))))
+  (dc-xml--apply-pairs-in-region start end dc-xml-escape-pairs t))
 
 (defun dc-xml/comment-region (beg end &optional arg)
   "Comment or uncomment XML in region from BEG to END, handling nesting."
   (interactive "*r\nP")
-  (if (> beg end)
-      (let (tmp) (setq tmp beg beg end end tmp)))
-  (save-excursion
-    (save-restriction
-      (narrow-to-region beg end)
-      (goto-char (point-min))
-      (cond
-       ((and (listp arg) (> (length arg) 0)
-             (re-search-forward (concat "<!-- *" "\\(.*\n\\)+" " *-->") nil t))
+  (when (> beg end)
+    (let ((tmp beg)) (setq beg end end tmp)))
+  (unless (= beg end)
+    (save-excursion
+      (save-restriction
+        (narrow-to-region beg end)
         (goto-char (point-min))
-        (re-search-forward "<!-- *" nil t)
-        (replace-match "")
-        (goto-char (point-max))
-        (re-search-backward " *-->" nil t)
-        (replace-match "")
-        (goto-char (point-min))
-        (while (re-search-forward "< ! - - " nil t)
-          (replace-match "<!-- "))
-        (goto-char (point-min))
-        (while (re-search-forward " - - >" nil t)
-          (replace-match " -->")))
-       (t
-        (goto-char (point-min))
-        (while (re-search-forward "<!-- " nil t)
-          (replace-match "< ! - - "))
-        (goto-char (point-min))
-        (while (re-search-forward " -->" nil t)
-          (replace-match " - - >"))
-        (goto-char (point-min))
-        (insert "<!--\n")
-        (goto-char (- (point-max) 1))
-        (unless (= 10 (following-char))
-          (forward-char))
-        (insert "\n-->"))))))
+        (cond
+         ((and (listp arg) (> (length arg) 0)
+               (re-search-forward "<!-- *\\(.*\n\\)+ *-->" nil t))
+          (goto-char (point-min))
+          (when (re-search-forward "<!-- *\n?" nil t)
+            (replace-match ""))
+          (goto-char (point-max))
+          (when (re-search-backward "\n? *-->\n?" nil t)
+            (replace-match ""))
+          (goto-char (point-min))
+          (while (search-forward "< ! - -" nil t)
+            (replace-match "<!--" nil t))
+          (goto-char (point-min))
+          (while (search-forward "- - >" nil t)
+            (replace-match "-->" nil t)))
+         (t
+          (goto-char (point-min))
+          (while (search-forward "<!--" nil t)
+            (replace-match "< ! - -" nil t))
+          (goto-char (point-min))
+          (while (search-forward "-->" nil t)
+            (replace-match "- - >" nil t))
+          (goto-char (point-min))
+          (insert "<!--\n")
+          (goto-char (point-max))
+          (unless (bolp)
+            (insert "\n"))
+          (insert "-->\n")))))))
 
 (defun dc-xml--maybe-comment-region (old-function &rest arguments)
   "Invoke `dc-xml/comment-region' when in `nxml-mode'."

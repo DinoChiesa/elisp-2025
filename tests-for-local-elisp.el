@@ -315,20 +315,22 @@
     (dc-xml/unescape-html-in-region (point-min) (point-max))
     (should (equal (buffer-string) "<tag attr=\"a&b\">")))
   (with-temp-buffer
-    (insert "&lt;a title=&quot;x&apos;s&quot;&gt;&amp;&lt;/a&gt;")
+    (insert "&lt;a title=&quot;x&apos;s&quot;&gt;&amp;lt;&lt;/a&gt;")
     (dc-xml/unescape-xml-in-region (point-min) (point-max))
-    (should (equal (buffer-string) "<a title=\"x's\">&</a>"))))
+    (should (equal (buffer-string) "<a title=\"x's\">&lt;</a>"))))
 
 (ert-deftest dc-test/xml-comment-region-nested ()
-  "Comments and uncomments XML regions containing nested comments."
+  "Comments and uncomments XML regions including tight nested comments and empty regions."
   (with-temp-buffer
-    (insert "<root>\n  <!-- inner -->\n</root>\n")
+    (insert "<root>\n  <!--inner-->\n</root>\n")
     (dc-xml/comment-region (point-min) (point-max))
     (should (string-match-p "^<!--\n" (buffer-string)))
-    (should (string-match-p "< ! - - inner - - >" (buffer-string)))
+    (should (string-match-p "< ! - -inner- - >" (buffer-string)))
     (dc-xml/comment-region (point-min) (point-max) '(4))
-    (should (string-match-p "<!-- inner -->" (buffer-string)))
-    (should-not (string-match-p "< ! - - " (buffer-string)))))
+    (should (equal (buffer-string) "<root>\n  <!--inner-->\n</root>\n")))
+  (with-temp-buffer
+    (dc-xml/comment-region (point-min) (point-max))
+    (should (equal (buffer-string) ""))))
 
 (ert-deftest dc-test/xml-parse-tag-preserves-comments ()
   "Custom `xml-parse-tag-1' retains XML comments as (nil . comment) nodes."
