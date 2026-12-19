@@ -17,10 +17,7 @@
 
 (require 'subr-x)
 (require 'seq)
-(require 'cl-lib)
 
-(defvar apheleia-formatters)
-(defvar apheleia-mode-alist)
 (defvar eglot-server-programs)
 
 (defun dc-paths/find-executable-in-paths (filename search-paths)
@@ -35,37 +32,19 @@ Return the fully-qualified path if found, or nil otherwise."
           (setq search-paths (cdr search-paths)))))
     found))
 
-(defun dc-paths/add-path-if-not-present (pathlist)
-  "Add each directory in the PATHLIST to the system path and to `exec-path'.
-Path directories are added only if the path exists, and is not already present."
-  (let ((path-elts (split-string (getenv "PATH") path-separator)))
-    (dolist (path pathlist)
-      (when (file-directory-p path)
-        (unless (member path path-elts)
-          (setenv "PATH" (concat (getenv "PATH") path-separator path)))
-        (add-to-list 'exec-path path)))))
-
-(defun dc-paths--parent-directory (dir)
-  "Return parent directory of DIR, or nil if already at root."
-  (unless (equal "/" dir)
-    (file-name-directory (directory-file-name dir))))
-
 (defun dc-paths--find-file-in-tree (current-dir fname)
   "Search for a file named FNAME upwards through directory hierarchy
 starting at CURRENT-DIR."
-  (let ((file (concat current-dir fname))
-        (parent (dc-paths--parent-directory (expand-file-name current-dir))))
-    (if (file-exists-p file)
-        file
-      (when parent
-        (dc-paths--find-file-in-tree parent fname)))))
+  (when-let* ((dir (locate-dominating-file current-dir fname)))
+    (file-name-concat dir fname)))
 
 (defun dc-paths/normalize-path (path for-exec-path)
-  "Canonicalize a path for comparison, handling Windows specifics.
-Ensures lowercase drive letter, consistent slashes, and no trailing slash."
+  "Canonicalize PATH for comparison, handling Windows specifics.
+Ensures lowercase drive letter, consistent slashes (forward slashes when
+FOR-EXEC-PATH is non-nil, backslashes otherwise), and no trailing slash."
   (let ((canonical-path (directory-file-name (file-truename path))))
     (if (eq system-type 'windows-nt)
-        (let* ((p (dc-paths/maybe-convert-path-slashes canonical-path for-exec-path))
+        (let* ((p (dc-paths--maybe-convert-path-slashes canonical-path for-exec-path))
                (drive-match (string-match "^\\([a-zA-Z]\\):" p)))
           (if drive-match
               (concat (downcase (substring p (match-beginning 1) (match-end 1)))
@@ -73,7 +52,7 @@ Ensures lowercase drive letter, consistent slashes, and no trailing slash."
             p))
       canonical-path)))
 
-(defun dc-paths/maybe-convert-path-slashes (path for-exec-path)
+(defun dc-paths--maybe-convert-path-slashes (path for-exec-path)
   "On Windows, convert a PATH to the preferred display format.
 Uses forward slashes if FOR-EXEC-PATH is non-nil, or backslashes otherwise,
 preserving original drive letter casing."
@@ -92,9 +71,8 @@ preserving original drive letter casing."
 wins). Filters out non-existent directories. Uses `dc-paths/normalize-path' for
 comparison."
   (let ((seen-normalized-paths (make-hash-table :test 'equal))
-        (result-paths '())
-        (reversed-input (reverse path-list)))
-    (dolist (path reversed-input)
+        (result-paths '()))
+    (dolist (path path-list)
       (when (stringp path)
         (let* ((truename-path (file-truename path)))
           (when (file-directory-p truename-path)
@@ -102,9 +80,9 @@ comparison."
               (unless (gethash normalized-path seen-normalized-paths)
                 (puthash normalized-path t seen-normalized-paths)
                 (push normalized-path result-paths)))))))
-    result-paths))
+    (nreverse result-paths)))
 
-(defun dc-paths/reorder-list (list predicate)
+(defun dc-paths--reorder-list (list predicate)
   "Reorder LIST so that elements satisfying PREDICATE come first.
 Returns a new list with elements reordered according to PREDICATE."
   (let (matches non-matches)
@@ -115,7 +93,7 @@ Returns a new list with elements reordered according to PREDICATE."
     (nconc (reverse matches) (reverse non-matches))))
 
 (defun dc-paths--preferred-path-entry ()
-  "Return a predicate that returns t if ENTRY is a preferred path on Windows.
+  "Return a predicate that returns non-nil for preferred paths on Windows.
 Prefers the Git usr/bin directory and the ~/bin directory."
   (let* ((fixed-home (replace-regexp-in-string "\\\\" "/" (file-truename (getenv "HOME")) t t))
          (home-bin (concat fixed-home "/bin")))
@@ -127,9 +105,9 @@ Prefers the Git usr/bin directory and the ~/bin directory."
 (defun dc-paths/maybe-reorder-exec-path-entries ()
   "Reorder `exec-path' entries to ensure preferred directories take precedence on
 Windows."
-  (setq exec-path (dc-paths/reorder-list exec-path (dc-paths--preferred-path-entry))))
+  (setq exec-path (dc-paths--reorder-list exec-path (dc-paths--preferred-path-entry))))
 
-(defun dc-paths/filename-if-exists (file-or-dir-name)
+(defun dc-paths--filename-if-exists (file-or-dir-name)
   "Return FILE-OR-DIR-NAME if it exists, otherwise nil."
   (and file-or-dir-name
        (file-exists-p file-or-dir-name)
@@ -141,28 +119,26 @@ Windows."
    ((eq system-type 'windows-nt)
     (or
      (getenv "NVM_HOME")
-     (dc-paths/filename-if-exists "c:/ProgramData/nvm")
-     (dc-paths/filename-if-exists (concat (getenv "HOME") "\\AppData\\Roaming\\nvm"))))
+     (dc-paths--filename-if-exists "c:/ProgramData/nvm")
+     (dc-paths--filename-if-exists (concat (getenv "HOME") "\\AppData\\Roaming\\nvm"))))
    (t
     (or
-     (dc-paths/filename-if-exists (getenv "NVM_DIR"))
+     (dc-paths--filename-if-exists (getenv "NVM_DIR"))
      (and (getenv "HOME")
-          (or (dc-paths/filename-if-exists (concat (getenv "HOME") "/.config/nvm"))
-              (dc-paths/filename-if-exists (concat (getenv "HOME") "/.nvm"))))))))
+          (or (dc-paths--filename-if-exists (concat (getenv "HOME") "/.config/nvm"))
+              (dc-paths--filename-if-exists (concat (getenv "HOME") "/.nvm"))))))))
 
 (defun dc-paths/find-nvm-bin-dir ()
   "Find the NVM-managed nodejs bin directory by respecting default or active
 version. Works on Windows (nvm4w) and Linux (nvm)."
-  (let ((nvm-dir (dc-paths--get-or-guess-nvm-dir)))
-    (cond
-     ((eq system-type 'windows-nt)
+  (if (eq system-type 'windows-nt)
       (let ((symlink-path (or (getenv "NVM_SYMLINK")
                               "C:\\nvm4w\\nodejs")))
         (if (file-exists-p symlink-path)
             (file-name-as-directory (expand-file-name symlink-path))
           (message "NVM symlink not found at %s" symlink-path)
-          nil)))
-     (nvm-dir
+          nil))
+    (when-let* ((nvm-dir (dc-paths--get-or-guess-nvm-dir)))
       (let* ((default-alias (expand-file-name "alias/default" nvm-dir))
              (nodes-dir (expand-file-name "versions/node" nvm-dir))
              (alias-ver (when (file-exists-p default-alias)
@@ -172,9 +148,14 @@ version. Works on Windows (nvm4w) and Linux (nvm)."
              (ver-prefix (and alias-ver (string-remove-prefix "v" alias-ver)))
              (matched-dir
               (when (and ver-prefix (file-directory-p nodes-dir))
-                (car (last (directory-files
-                            nodes-dir t
-                            (concat "\\`v?" (regexp-quote ver-prefix) "\\(?:\\.\\|\\'\\)"))))))
+                (let ((candidates
+                       (directory-files
+                        nodes-dir t
+                        (concat "\\`v?" (regexp-quote ver-prefix) "\\(?:\\.\\|\\'\\)"))))
+                  (car (last (sort candidates
+                                   (lambda (a b)
+                                     (version< (string-remove-prefix "v" (file-name-nondirectory a))
+                                               (string-remove-prefix "v" (file-name-nondirectory b))))))))))
              (bin-path (and matched-dir (expand-file-name "bin" matched-dir)))
              (current-path (expand-file-name "current/bin" nvm-dir)))
         (cond
@@ -182,7 +163,7 @@ version. Works on Windows (nvm4w) and Linux (nvm)."
           (file-name-as-directory bin-path))
          ((file-exists-p current-path)
           (file-name-as-directory current-path))
-         (t nil)))))))
+         (t nil))))))
 
 (defun dc-paths/fixup-dirs-for-exec-path (paths-file)
   "Read lines from PATHS-FILE and resolve them for inclusion in `exec-path'."
@@ -204,8 +185,9 @@ version. Works on Windows (nvm4w) and Linux (nvm)."
       mapped-lines))
 
 (defun dc-paths/maybe-add-to-exec-path (paths)
-  "Given PATHS, a list of directory names, deduplicate and add each item
-to `exec-path' and PATH environment variable, if the directory exists."
+  "Normalize and deduplicate `exec-path' and PATH, then append existing PATHS.
+Filters out non-existent directories from existing entries and PATHS,
+and reorders `exec-path' on Windows so preferred directories come first."
   (let ((path-env-entries (split-string (getenv "PATH") path-separator)))
     (let ((exec-path-added-count 0)
           (path-env-added-count 0)
@@ -213,19 +195,20 @@ to `exec-path' and PATH environment variable, if the directory exists."
           (path-env-start-length (length path-env-entries))
           (initial-exec-path (dc-paths/normalize-and-dedupe exec-path t))
           (initial-envvar-entries (dc-paths/normalize-and-dedupe path-env-entries nil))
+          (exec-path-removed-count 0)
+          (path-env-removed-count 0)
           (new-exec-paths-to-append '())
           (envvar-entries-to-append '())
           (normalized-all-exec-paths (make-hash-table :test 'equal))
           (normalized-all-env-paths (make-hash-table :test 'equal)))
 
-      ;; Seed the counters with the number of duplicate entries removed during normalization.
-      (setq exec-path-added-count (- exec-path-start-length (length initial-exec-path)))
-      (setq path-env-added-count (- path-env-start-length (length initial-envvar-entries)))
+      (setq exec-path-removed-count (- exec-path-start-length (length initial-exec-path)))
+      (setq path-env-removed-count (- path-env-start-length (length initial-envvar-entries)))
 
       (dolist (p initial-exec-path)
-        (puthash (dc-paths/normalize-path p t) t normalized-all-exec-paths))
+        (puthash p t normalized-all-exec-paths))
       (dolist (p initial-envvar-entries)
-        (puthash (dc-paths/normalize-path p nil) t normalized-all-env-paths))
+        (puthash p t normalized-all-env-paths))
 
       (dolist (path paths)
         (when (and path (file-directory-p path))
@@ -247,41 +230,29 @@ to `exec-path' and PATH environment variable, if the directory exists."
               (setq current-item-added (cons "PATH" current-item-added)))
 
             (when current-item-added
-              (message (format "add %s to %s" truename-path current-item-added))))))
+              (message "add %s to %s" truename-path current-item-added)))))
 
       (setq exec-path (append initial-exec-path (nreverse new-exec-paths-to-append)))
       (when (eq system-type 'windows-nt)
         (dc-paths/maybe-reorder-exec-path-entries))
       (setenv "PATH" (mapconcat 'identity (append initial-envvar-entries (nreverse envvar-entries-to-append)) path-separator))
-      (message "dc-paths/maybe-add-to-exec-path: exec-path: Added %d. PATH: Added %d."
-               exec-path-added-count path-env-added-count))))
+      (message "dc-paths/maybe-add-to-exec-path: exec-path: -%d/+%d (total %d), PATH: -%d/+%d (total %d)"
+               exec-path-removed-count exec-path-added-count (length exec-path)
+               path-env-removed-count path-env-added-count (+ (length initial-envvar-entries) path-env-added-count)))))
 
-(defun dc-paths/setup-shmode-for-apheleia ()
-  "Ensure shfmt is configured in `apheleia-formatters' and mode alists."
-  (when (and (boundp 'apheleia-formatters)
-             (boundp 'apheleia-mode-alist))
-    (when-let* ((shfmt-cmd "~/go/bin/shfmt")
-                (_ (file-exists-p shfmt-cmd))
-                (cmd-string (car (alist-get 'shfmt apheleia-formatters))))
-      (unless (string= cmd-string shfmt-cmd)
-        (setcar (alist-get 'shfmt apheleia-formatters) shfmt-cmd))
-      (unless (assq 'sh-mode apheleia-mode-alist)
-        (push '(sh-mode . shfmt) apheleia-mode-alist))
-      (unless (assq 'bash-ts-mode apheleia-mode-alist)
-        (push '(bash-ts-mode . shfmt) apheleia-mode-alist)))))
-
-(defun dc-paths/get-env-setting (env-filename keyname)
-  "Read a properties or .env file and return value for KEYNAME."
-  (let ((expanded-fname (expand-file-name env-filename)))
-    (if (file-exists-p expanded-fname)
-        (with-temp-buffer
-          (insert-file-contents expanded-fname)
-          (keep-lines keyname (point-min) (point-max))
-          (let ((pattern-to-check (concat "^" keyname "\\s*[:=]\\s*\\(.*\\)"))
-                (contents (buffer-string)))
-            (when (string-match pattern-to-check contents)
-              (match-string 1 contents))))
-      (error "Cannot find that file: %s" env-filename))))
+;; removed , not used?   2026-12-19
+;; (defun dc-paths/get-env-setting (env-filename keyname)
+;;   "Read a properties or .env file and return value for KEYNAME."
+;;   (let ((expanded-fname (expand-file-name env-filename)))
+;;     (if (file-exists-p expanded-fname)
+;;         (with-temp-buffer
+;;           (insert-file-contents expanded-fname)
+;;           (goto-char (point-min))
+;;           (when (re-search-forward
+;;                  (concat "^" (regexp-quote keyname) "\\s*[:=]\\s*\\(.*\\)")
+;;                  nil t)
+;;             (string-trim-right (match-string 1))))
+;;       (error "Cannot find that file: %s" env-filename))))
 
 (defvar dc-paths--vscode-lang-server-programs
   '(((css-mode css-ts-mode) . "css-language-features/server/dist/node/cssServerMain.js")

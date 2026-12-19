@@ -1261,7 +1261,6 @@ server program."
   (apheleia-mode)
   (flymake-mode) ;; for shellcheck
   (hs-minor-mode) ;; show: C-c @ C-s  hide: C-c @ C-h
-  (dc-paths/setup-shmode-for-apheleia)
   (modify-syntax-entry ?_ "w")
 
   (setq flymake-shellcheck-allow-external-files t)) ;; pass -x to shellcheck
@@ -1282,10 +1281,17 @@ server program."
 
 (with-eval-after-load 'apheleia
   ;; always use 2-spaces for shfmt
-  (setf (alist-get 'shfmt apheleia-formatters)
-        `("shfmt" "-i" "2"
-          "-filename"
-          file "-")))
+  (let ((shfmt-cmd (if (file-exists-p "~/go/bin/shfmt")
+                       "~/go/bin/shfmt"
+                     "shfmt")))
+    (setf (alist-get 'shfmt apheleia-formatters)
+          `(,shfmt-cmd "-i" "2"
+            "-filename"
+            file "-"))
+    (unless (assq 'sh-mode apheleia-mode-alist)
+      (push '(sh-mode . shfmt) apheleia-mode-alist))
+    (unless (assq 'bash-ts-mode apheleia-mode-alist)
+      (push '(bash-ts-mode . shfmt) apheleia-mode-alist))))
 
 (defun dino-conf-toml-mode-fn ()
   (display-line-numbers-mode)
