@@ -1,10 +1,8 @@
-;;; -*- coding: utf-8; lexical-binding: t;  -*-
-
-;;; dc-gemini.el --- invoke the Gemini API from emacs
+;;; dc-gemini.el --- invoke the Gemini API from emacs  -*- coding: utf-8; lexical-binding: t; -*-
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Monday, 23 December 2024, 20:53
-;; Package-Requires: (json.el seq.el subr-x.el s.el)
+;; Package-Requires: ((emacs "29.1") (s "1.12.0"))
 ;; URL:
 ;; X-URL:
 ;; Version: 2026.11.26
@@ -122,7 +120,7 @@ re-reading.")
                            dc-gemini-properties-file
                            ")\n, or set it in your .emacs with a statement like:\n"
                            "    (setq dc-gemini-api-key \"XXXXXXXXXXXX\") \n")))
-          (message msg)
+          (message "%s" msg)
           (browse-url "https://aistudio.google.com/app/apikey")
           nil)
       gemini-apikey)))
@@ -131,33 +129,27 @@ re-reading.")
   "Perform an HTTP POST to GEM-URL with a one-part text prompt given
 in GEM-PROMPT.
 
-Places the result into a buffer named *gemini-response*."
-  ;; curl "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent" \
-  ;; -H 'X-goog-api-key: $YOUR_API_KEY' \
-  ;; -H 'Content-Type: application/json' \
-  ;; -X POST \
-  ;; -d '{
-  ;;   "contents": [{
-  ;;     "parts":[{"text": "Explain how AI works"}]
-  ;;     }]
-  ;;    }'
-
-  (if-let* ((gemini-apikey (dc-gemini--internal-get-gemini-key)))
-      (let ((buf (get-buffer-create "*gemini-response*")))
-        (with-current-buffer buf
-          (erase-buffer)
-          (text-mode)
-          (call-process "curl" nil t t
-                        "-s"
-                        "-X" "POST"
-                        "-H" "content-type: application/json"
-                        "-H" (concat "X-Goog-API-Key:" gemini-apikey)
-                        "-d"
-                        (json-encode
-                         `(("contents" .
-                            [(("parts" . [(("text" . ,gem-prompt))]))]
-                            )))
-                        gem-url)))))
+Places the result into a buffer named *gemini-response* and returns it,
+or nil if no API key is configured."
+  (when-let* ((gemini-apikey (dc-gemini--internal-get-gemini-key)))
+    (let ((buf (get-buffer-create "*gemini-response*"))
+          (payload (json-encode
+                    `(("contents" .
+                       [(("parts" . [(("text" . ,gem-prompt))]))])))))
+      (with-current-buffer buf
+        (erase-buffer)
+        (text-mode))
+      (with-temp-buffer
+        (insert payload)
+        (call-process-region (point-min) (point-max)
+                             "curl" nil buf nil
+                             "-s"
+                             "-X" "POST"
+                             "-H" "content-type: application/json"
+                             "-H" (concat "X-Goog-API-Key:" gemini-apikey)
+                             "--data-binary" "@-"
+                             gem-url))
+      buf)))
 
 (defun dc-gemini--current-generative-model-p (response)
   "A predicate that looks at a model in RESPONSE and returns non-nil
@@ -169,8 +161,10 @@ if the model is current and supports \"generateContent\"."
        (is-current (not (string-match-p (rx (or "discontinued" "deprecated")) description))))
     (seq-contains-p supported-methods "generateContent")))
 
-(defun dc-gemini/get-generative-models (&optional predicate)
-  "Get the available Gemini models that satisfy the optional PREDICATE."
+(defun dc-gemini/get-generative-models (&optional predicate include-all)
+  "Get the available Gemini models that satisfy the optional PREDICATE.
+Unless INCLUDE-ALL is non-nil, only current models supporting
+`generateContent' are returned."
   (if-let* ((gemini-apikey (dc-gemini--internal-get-gemini-key)))
       (with-temp-buffer
         (let ((gem-url (concat dc-gemini-base-url "v1beta/models")))
@@ -184,15 +178,14 @@ if the model is current and supports \"generateContent\"."
               (json-key-type 'string))
           (let ((pred
                  (lambda (model)
-                   (and (dc-gemini--current-generative-model-p model)
+                   (and (or include-all (dc-gemini--current-generative-model-p model))
                         (if predicate
                             (funcall predicate model)
                           t))))
                 (parsed-response
                  (json-read-from-string
                   (buffer-substring-no-properties (point-min) (point-max)))))
-            (seq-filter (lambda (model) (funcall pred model))
-                        (gethash "models" parsed-response)))))))
+            (seq-filter pred (gethash "models" parsed-response)))))))
 
 (defun dc-gemini/list-models (&optional full-text)
   "List the available Gemini models that have \"generateContent\" as one of the
@@ -201,7 +194,7 @@ members of supportedGenerationMethods.
 Optional arg FULL-TEXT says to return the full text of the response and
 do not filter by supportedGenerationMethods."
   (interactive "P")
-  (let* ((all-models (dc-gemini/get-generative-models (when full-text #'identity)))
+  (let* ((all-models (dc-gemini/get-generative-models nil full-text))
          (buf (get-buffer-create "*gemini-models*")))
     (with-current-buffer buf
       (erase-buffer)
@@ -223,70 +216,40 @@ do not filter by supportedGenerationMethods."
           (insert "\n"))))
     (pop-to-buffer buf)))
 
-
-(defun dc-gemini/looking-at-three-backticks ()
-  "Check if the point is before three backticks, with optional preceding newline."
-  (if (looking-at "\\(?:^\\|\n\\)```")
-      (match-end 0)))
-
-
-;; (defun dc-gemini/fill-paragraphs-intelligently ()
-;;   "Fill all paragraphs in the current buffer, skipping code blocks."
-;;   (interactive)
-;;   (save-excursion
-;;     (goto-char (point-min))
-;;     (while (not (eobp))
-;;       (if (looking-at "\\(?:^\\|\n\\)```")
-;;           (progn ;; Skip code block
-;;             (goto-char (match-end 0))
-;;             (if (search-forward "\n```" nil t) ; Search for closing ```
-;;                 (forward-char) ; Move past closing ``` if found
-;;               (goto-char (point-max)))) ; If not found, go to end
-;;         ;; else, Not in a code block (or just exited one)
-;;         (fill-paragraph nil)
-;;         (forward-paragraph)))))
-
-
-;;;###autoload
-(defun dc-gemini/fill-paragraphs-intelligently ()
+(defun dc-gemini--fill-paragraphs-intelligently ()
   "Fill all paragraphs in the current buffer, skipping code blocks,
 and correctly filling bulleted lists."
-  (interactive)
   (save-excursion
     (goto-char (point-min))
     (while (not (eobp))
       (cond
        ;; skip blank/empty lines
-       ((and (not (eobp)) (looking-at "[ \t]*$"))
-        (end-of-line)
-        (forward-char))
+       ((looking-at "[ \t]*$")
+        (forward-line 1))
        ;; hop over code blocks
        ((looking-at "^[ \t]*```")
         (goto-char (match-end 0))
         (if (re-search-forward "^[ \t]*```" nil t)
-            (forward-char)
+            (forward-line 1)
           (goto-char (point-max))))
-
-       ;; Handle bulleted or numbered lists.
-       ((looking-at "^[ \t]*\\(?:[*-+]\\|[0-9]+\\.\\)[ \t]")
-        ;; This regex looks for a line starting with optional whitespace,
-        ;; followed by a bullet (*, -, +) or a number-dot (1., 23.),
-        ;; and then a space or tab.
-        ;;
-        (save-excursion (end-of-line) (newline))
-        (fill-paragraph nil)
-
-        ;; Move to the next line to continue the loop.
-        (forward-line 1))
-
+       ;; Handle bulleted or numbered lists without inserting extra blank lines.
+       ((looking-at "^[ \t]*\\(?:[-*+]\\|[0-9]+\\.\\)[ \t]")
+        (let ((start (point))
+              (end (save-excursion
+                     (forward-line 1)
+                     (while (and (not (eobp))
+                                 (not (looking-at "[ \t]*$"))
+                                 (not (looking-at "^[ \t]*```"))
+                                 (not (looking-at "^[ \t]*\\(?:[-*+]\\|[0-9]+\\.\\)[ \t]")))
+                       (forward-line 1))
+                     (point))))
+          (save-restriction
+            (narrow-to-region start end)
+            (fill-paragraph nil))
+          (goto-char (min (point-max) end))))
        (t
-        ;; To avoid an infinite loop on empty lines, we first skip them.
-        (while (and (not (eobp)) (looking-at "[ \t]*$"))
-          (forward-line 1))
-        ;; If we are not at the end, fill the current paragraph.
-        (when (not (eobp))
-          (fill-paragraph nil)
-          (forward-paragraph)))))))
+        (fill-paragraph nil)
+        (forward-paragraph))))))
 
 
 (defun dc-gemini--compose-message ()
@@ -296,7 +259,7 @@ This function is interactive and behaves differently based on the
 state of the region:
 
 1.  If a region is active and contains MORE THAN ONE newline:
-    - A new temporary buffer is created in ='text-mode'=.
+    - A new temporary buffer is created in `text-mode'.
     - The user can compose a message in this buffer.
     - Pressing C-c C-c accepts the content.
     - Pressing C-c C-k abandons the composition (returns nil).
@@ -304,7 +267,7 @@ state of the region:
       (or nil if abandoned).
 
 2.  If a region is active and contains ONE LINE (or less):
-    - The minibuffer is used to read a string (='read-string'=).
+    - The minibuffer is used to read a string (`read-string').
     - The minibuffer is pre-populated with the text from the region.
     - The function returns the string from the minibuffer.
 
@@ -363,9 +326,11 @@ state of the region:
   (unless dc-gemini-selected-model
     (dc-gemini/read-settings-from-properties-file))
   (let ((gem-url (concat dc-gemini-base-url "v1beta/models/" dc-gemini-selected-model ":generateContent")))
-    (message (concat "invoking " gem-url))
-    (dc-gemini/post-prompt gem-url gem-prompt)
-    (with-current-buffer "*gemini-response*"
+    (message "invoking %s" gem-url)
+    (let ((buf (dc-gemini/post-prompt gem-url gem-prompt)))
+      (unless buf
+        (error "Cannot invoke Gemini: no API key is configured"))
+      (with-current-buffer buf
       (let* ((json-object-type 'hash-table)
              (json-array-type 'list)
              (json-key-type 'string)
@@ -388,7 +353,7 @@ state of the region:
                     (first-part (car parts))
                     (text (gethash "text" first-part)))
               text
-            (error "Could not extract text from Gemini response. Structure: %S" parsed-response))))))))
+            (error "Could not extract text from Gemini response. Structure: %S" parsed-response)))))))))
 
 ;;;###autoload
 (defun dc-gemini/ask-gemini ()
@@ -403,7 +368,7 @@ If the region is active, use region content as suggested prompt."
         (pop-to-buffer "*gemini-response*")
         (delete-region (point-min) (point-max))
         (insert text)
-        (dc-gemini/fill-paragraphs-intelligently))
+        (dc-gemini--fill-paragraphs-intelligently))
     (message "quit.")))
 
 
@@ -411,7 +376,7 @@ If the region is active, use region content as suggested prompt."
 (defun dc-gemini/select-model ()
   "Set the Gemini model to use."
   (interactive)
-  (if-let* ((gemini-apikey (dc-gemini--internal-get-gemini-key)))
+  (when (dc-gemini--internal-get-gemini-key)
       (let* ((available-models
               (dc-gemini/get-generative-models
                (lambda (m) (string-match-p "gemini" (gethash "name" m)))))
@@ -441,12 +406,10 @@ If it has not been previously set, this function will try to read
 
 
 (defun dc-gemini--parse-properties-file-into-cache ()
-  "Reads the properties file ='dc-gemini-properties-file' and
-populates ='dc-gemini--properties-cache'. Returns t if the file was
-successfully parsed or re-parsed, nil otherwise. Invalidates cache and
-re-reads if the file's modification time changes. Within the file, this
-function handles «key: value» format, skips empty lines and lines
-starting with #."
+  "Read `dc-gemini-properties-file' and populate `dc-gemini--properties-cache'.
+Returns t if the file was parsed or is cached, nil otherwise. Invalidates
+cache and re-reads if the file's modification time changes. Handles
+\"key: value\" format, skipping empty lines and lines starting with #."
   (let* ((expanded-props-file (expand-file-name dc-gemini-properties-file))
          (file-attrs (file-attributes expanded-props-file)))
 
@@ -500,17 +463,7 @@ As an alternative to calling this fn, programs can directly set these variables.
 
   (if-let* ((model-name (dc-gemini--read-property-value-from-cache "default-model")))
       (setq dc-gemini-selected-model (s-trim model-name))
-    (setq dc-gemini-selected-model nil))
-
-  ;; ;; --- Optional: Provide user feedback for debugging ---
-  ;; (let ((expanded-filename  (expand-file-name dc-gemini-properties-file)))
-  ;;   (unless (file-exists-p expanded-filename)
-  ;;     (message "Warning: Gemini properties file does not exist: %s" expanded-filename))
-  ;;   (unless dc-gemini-api-key
-  ;;     (message "Warning: Gemini APIkey not found in %s" expanded-filename))
-  ;;   (unless dc-gemini-selected-model
-  ;;     (message "Warning: Default Gemini model not found in %s" expanded-filename)))
-  )
+    (setq dc-gemini-selected-model nil)))
 
 (defun dc-gemini/get-config-property (propname)
   "Returns a property named PROPNAME extracted from the gemini properties
@@ -525,3 +478,4 @@ read, this function reads the file and caches the result."
 (provide 'dc-gemini)
 
 ;;; dc-gemini.el ends here
+

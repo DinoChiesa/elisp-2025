@@ -284,6 +284,30 @@
       (when (file-exists-p tmp-file)
         (delete-file tmp-file)))))
 
+(ert-deftest dc-test/gemini-fill-paragraphs-intelligently ()
+  "Handles trailing blank lines, code blocks at EOF, and bullets without double-spacing."
+  (with-temp-buffer
+    (let ((fill-column 40))
+      (insert "- first bullet\n- second bullet\n\n```python\nvery_long_code_line = 'should not be wrapped at all by fill'\n```\n   ")
+      (dc-gemini--fill-paragraphs-intelligently)
+      (should (string-match-p "^- first bullet\n- second bullet\n" (buffer-string)))
+      (should (string-match-p "very_long_code_line = 'should not be wrapped at all by fill'" (buffer-string))))))
+
+(ert-deftest dc-test/gemini-current-generative-model-p ()
+  "Accepts active generateContent models and rejects deprecated or non-generative ones."
+  (let ((good (make-hash-table :test 'equal))
+        (old (make-hash-table :test 'equal))
+        (embed (make-hash-table :test 'equal)))
+    (puthash "description" "Current Gemini model" good)
+    (puthash "supportedGenerationMethods" '("generateContent") good)
+    (puthash "description" "Deprecated legacy model" old)
+    (puthash "supportedGenerationMethods" '("generateContent") old)
+    (puthash "description" "Embedding model" embed)
+    (puthash "supportedGenerationMethods" '("embedContent") embed)
+    (should (dc-gemini--current-generative-model-p good))
+    (should-not (dc-gemini--current-generative-model-p old))
+    (should-not (dc-gemini--current-generative-model-p embed))))
+
 ;;; dc-cloud tests
 
 (ert-deftest dc-test/cloud-pkce-s256-code-challenge ()
