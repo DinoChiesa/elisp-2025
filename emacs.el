@@ -1322,12 +1322,6 @@ server program."
               ("C-c C-c" . comment-region)
               ))))
 
-  (eval-after-load "smarter-compile"
-    '(progn
-       (add-to-list
-        'smart-compile-compile-command-in-comments-extension-list
-        ".go")))
-
   (eval-after-load "flycheck"
     '(progn
        (add-to-list
@@ -1350,7 +1344,7 @@ server program."
 (use-package go-ts-mode
   :defer t
   :ensure t
-  :after (smarter-compile flycheck)
+  :after flycheck
   :config (progn
             ;;(require 'go-mode-autoloads) ;; editing mode
             (load "go-mode-autoloads") ;; editing mode; there is no provide statement!
@@ -4347,12 +4341,6 @@ counteracts that. "
               ("C-c C-g f" . dcjava/gformat-buffer) ;; not C-c C-g ? also, unnecessary with apheleia
               ))))
 
-  (eval-after-load "smarter-compile"
-    '(progn
-       (add-to-list
-        'smart-compile-compile-command-in-comments-extension-list
-        ".java")))
-
   (add-hook 'before-save-hook 'delete-trailing-whitespace 0 t))
 
 (add-hook 'java-mode-hook 'dino-java-mode-fn)
@@ -4401,20 +4389,75 @@ counteracts that. "
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; compile stuff
 
-(use-package smarter-compile
+(defvar dc-smart-compile-comment-extensions
+  '(".c" ".cs" ".vb" ".VB" ".js" ".java" ".go")
+  "File extensions scanned for `compile:' and `run:' header comments.")
+
+(defvar dc-smart-compile-comment-line-limit 64
+  "Number of header lines to scan for `compile:' or `run:' comments.")
+
+(defun dc-smart-compile--header-command (tag)
+  "Return expanded command from a TAG: header comment, or nil."
+  (when (and (stringp buffer-file-name)
+             (member (file-name-extension buffer-file-name t)
+                     dc-smart-compile-comment-extensions))
+    (when-let* ((raw (dc-edit/get-value-from-comments
+                      tag dc-smart-compile-comment-line-limit)))
+      (let ((smart-compile-build-root-directory default-directory))
+        (smart-compile-string raw)))))
+
+(defun dc-smart-compile (&optional arg)
+  "Wrapper for `smart-compile' that checks `compile:' header comments first."
+  (interactive "p")
+  (require 'smart-compile)
+  (cond
+   ((not (buffer-file-name))
+    (call-interactively #'compile))
+   ((and (or (eq arg 4)
+             (not (local-variable-p 'compile-command))
+             (not compile-command))
+         (when-let* ((cmd (dc-smart-compile--header-command "compile")))
+           (setq-local compile-command cmd)
+           (call-interactively #'compile)
+           t)))
+   (t
+    (smart-compile arg))))
+
+(defun dc-smart-compile-run ()
+  "Run the `run:' command from header comments via `compile'."
+  (interactive)
+  (require 'smart-compile)
+  (if-let* ((cmd (dc-smart-compile--header-command "run")))
+      (let ((had-local (local-variable-p 'compile-command))
+            (prev-cmd (and (local-variable-p 'compile-command) compile-command)))
+        (unwind-protect
+            (progn
+              (setq-local compile-command cmd)
+              (call-interactively #'compile))
+          (if had-local
+              (setq-local compile-command prev-cmd)
+            (kill-local-variable 'compile-command))))
+    (message "No `run:' command found in header comments")))
+
+(use-package smart-compile
+  :ensure t
   :defer t
   :config
-  (progn
-    (setq smart-compile-alist
-          (append
-           '(
-             ("\\.go\\'"      . "go build %f")
-             ("\\.txt\\'"      . "proselint %f")
-             ("\\.wxs\\'"      . "%M %n.msi")
-             ("\\.css\\'"      . "~/js/csslint.node.js %f")
-             ("\\.js\\'"       . "~/js/jshint.node.js %f")
-             ) smart-compile-alist ))
-    ))
+  (add-to-list 'smart-compile-replace-alist '("%M" . smart-compile-make-program))
+  (add-to-list 'smart-compile-build-system-alist
+               '("\\.\\(cs\\|vb\\|vc\\|wix\\|shfb\\)proj\\'\\|\\.sln\\'" . "dotnet build"))
+  (setq smart-compile-alist
+        (append
+         '(
+           ("\\.go\\'"   . "go build %f")
+           ("\\.txt\\'"  . "proselint %f")
+           ("\\.wxs\\'"  . "%M %n.msi")
+           ("\\.css\\'"  . "~/js/csslint.node.js %f")
+           ("\\.js\\'"   . "~/js/jshint.node.js %f")
+           ("\\.cs\\'"   . "csc /t:exe /debug+ %f")
+           ("\\.vb\\'"   . "vbc /t:exe /debug+ %f")
+           )
+         smart-compile-alist)))
 
 (eval-after-load "compile"
   '(progn
@@ -4975,8 +5018,8 @@ Enable `recentf-mode' if it isn't already."
 (define-key global-map (kbd "C-c ~")       #'dc-edit/revert-buffer-unconditionally)
 (define-key global-map (kbd "C-x ~")       #'dc-edit/toggle-buffer-modified)
 (define-key global-map (kbd "C-x C-g")     #'auto-fill-mode)
-(define-key global-map (kbd "C-x C-e")     #'smarter-compile)
-(define-key global-map (kbd "C-x E")       #'smarter-compile-run)
+(define-key global-map (kbd "C-x C-e")     #'dc-smart-compile)
+(define-key global-map (kbd "C-x E")       #'dc-smart-compile-run)
 (define-key global-map (kbd "C-x e")       #'kmacro-end-and-call-macro)
 (define-key global-map (kbd "ESC g")       #'goto-line)
 (define-key global-map (kbd "ESC C-y")     #'yank-pop)
