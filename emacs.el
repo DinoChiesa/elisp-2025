@@ -2462,7 +2462,10 @@ more information."
   :bind (:map  global-map
          ("C-c g !" . agent-shell)
          ("C-c g p" . agent-shell-prompt-compose)
-         ("C-c g r" . agent-shell-send-region))
+         ("C-c g r" . agent-shell-send-region)
+         :map agent-shell-mode-map
+         ("C-c m" . agent-shell-set-session-model)
+         ("C-c M" . agent-shell-set-session-mode))
 
   :hook (agent-shell-mode . (lambda () (setq-local show-trailing-whitespace nil)))
   :config
