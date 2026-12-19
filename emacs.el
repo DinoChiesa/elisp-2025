@@ -2506,44 +2506,9 @@ more information."
   (setq auto-insert-query nil) ;; no prompt before auto-insertion
   (setq auto-insert-directory "~/elisp/auto-insert-content")
 
-  ;; specify the template to use for various filename regexi:
-  (setq auto-insert-alist
-        (aip/fixup-auto-insert-alist
-         ;; TODO: generate this alist dynamically from the files found in the directory.
-         '(
-           ("\\.cs$"                      .  "Template.cs" )
-           ("\\.sh$"                      .  "Template.sh" )
-           ("\\.css$"                     .  "Template.css" )
-           ("\\.asp$"                     .  "Template.asp" )
-           ("\\.aspx$"                    .  "Template.aspx" )
-           ("\\.aml$"                     .  "Template.aml" )
-           ("\\.csproj$"                  .  "Template.csproj" )
-           ("\\.vb$"                      .  "Template.vb" )
-           ("\\.vbs$"                     .  "Template.vbs" )
-           ("\\.java$"                    .  "Template.java" )
-           ("PostProcessMsi\\.js$"        .  "Template-PostProcessMsi.js" )
-           ("\\.js$"                      .  "Template.js" )
-           ("\\.jsonnet$"                 .  "Template.jsonnet" )
-           ("\\.wsf$"                     .  "Template.wsf" )
-           ("\\.htm$"                     .  "Template.htm" )
-           ("\\.html$"                    .  "Template.html" )
-           ("\\.c$"                       .  "Template.c" )
-           ("\\.wsc$"                     .  "Template.wsc" )
-           ("\\.ashx$"                    .  "Template.ashx" )
-           ("\\(-\\|\\.\\)vb\\.ashx$"     .  "Template-vb.ashx" )
-           ("\\(-\\|\\.\\)cs\\.ashx$"     .  "Template.ashx" )
-           ("\-vb\\.ashx$"                .  "Template-vb.ashx" )
-           ("\\.wsdl$"                    .  "Template.wsdl" )
-           ("\\.xsd$"                     .  "Template.xsd" )
-           ("\\.xsl$"                     .  "Template.xsl" )
-           ("\\.ssml$"                    .  "Template.ssml" )
-           ("\\.bat$"                     .  "Template.bat" )
-           ("\\.cmd$"                     .  "Template.bat" )
-           ("makefile$"                   .  "Template.makefile" )
-           ("\\.wixproj$"                 .  "Template.wixproj" )
-           ("\\.rss$"                     .  "Template.rss" )
-           ("\\.org$"                     .  "Template.org" )
-           ) )))
+  (aip/configure-templates
+   '(("\\.cmd\\'"   . "Template.bat")
+     ("makefile\\'" . "Template.makefile"))))
 
 ;; xenodium's winpulse for pulsed visual indication of the active window
 (use-package winpulse

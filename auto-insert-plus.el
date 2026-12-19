@@ -6,7 +6,7 @@
 ;; Keywords   : template
 ;; URL        :
 ;; X-URL      :
-;; Last-saved : <2026-October-25 13:06:26>
+;; Last-saved : <2026-December-18 17:33:36>
 
 ;;; Commentary:
 
@@ -14,7 +14,9 @@
 
 ;;; Code:
 
+(require 'autoinsert)
 
+;; example:
 ;; (auto-insert-alist
 ;;  '(
 ;;    (("\\.\\([Hh]\\|hh\\|hpp\\)\\'" . "C / C++ header") . ["template.h" c++-mode my/autoinsert-yas-expand])
@@ -34,67 +36,50 @@
 It can be set by the @DOT@ pseudo-variable in a template." )
 
 
-(defun aip/filename-remove-extension (name &optional extension)
-  "Return NAME less its EXTENSION. If the extension is given as second
-argument then it is an error for the extension not to be present."
-  (let* ((extension (if extension (regexp-quote extension) "\\.[^.]*"))
-         (regexp (concat "\\(.*\\)" extension "$")) )
-    ;;(message regexp)(sleep-for 10)
-    (if (string-match regexp name)
-        (substring name (match-beginning 1) (match-end 1))
-      (error "No extension: %s" name) ) ) )
-
-
 (defvar aip/expandos-alist
   '(( "@BASEFILENAME@"  (file-name-nondirectory buffer-file-name) )
     ( "@BASEFILENAMELESSEXTENSION@"
-      (aip/filename-remove-extension
+      (file-name-sans-extension
        (file-name-nondirectory buffer-file-name) ) )
     ( "@FILENAME@"      buffer-file-name )
     ( "@DATE@"          (current-time-string) )
-    ( "@HOST@"          (or (getenv "HOST") (getenv "COMPUTERNAME")))
-    ( "@AUTHOR@"        (capitalize (or (getenv "USER") (getenv "USERNAME"))))
-    ( "@COMMENT-START@" (if comment-start comment-start "") )
-    ( "@COMMENT-END@"   (if comment-end comment-end "") )
+    ( "@HOST@"          (or (getenv "HOST") (getenv "COMPUTERNAME") (system-name)))
+    ( "@AUTHOR@"        (capitalize (or (getenv "USER") (getenv "USERNAME") user-login-name)))
+    ( "@COMMENT-START@" (or comment-start "") )
+    ( "@COMMENT-END@"   (or comment-end "") )
     ( "@DOT@"           (setq aip/initial-dot-position (match-beginning 0))
       "" )
     ( "@NIL@"           "" ) ;; for avoiding expansion of "last saved" in a Template
 
     ;; insert a file and expand its content. Things like FILENAME will
     ;; not be very useful.
-    ( "@\\(INSERT\\|INSERTFILE\\)(\\(.+\\))@"
-      (let ((filename
-             (buffer-substring-no-properties
-              (match-beginning 2)
-              (match-end 2))))
+    ( "@\\(INSERT\\|INSERTFILE\\)(\\(.+?\\))@"
+      (let ((filename (match-string-no-properties 2)))
        (if (file-readable-p filename)
            (with-temp-buffer
              (insert-file-contents filename)
              (aip/expand-expandos)
              (buffer-substring-no-properties (point-min) (point-max)))
-         (concat "The file '" filename "' is not readable"))))
+         (format "The file '%s' is not readable" filename))))
 
-    ( "@ENV(\\(.+\\))@"    (let ((varname
-                                  (buffer-substring-no-properties
-                                   (match-beginning 1)
-                                   (match-end 1))))
-                            (or (getenv varname) varname)))
+    ( "@ENV(\\(.+?\\))@" (let ((varname (match-string-no-properties 1)))
+                          (or (getenv varname) varname)))
 
     ( "@@"              "@")
 
     ;; eg:  <ProjectGuid>{@LISP((dc-edit/uuid-gen))@}</ProjectGuid>
-    ( "@LISP(\\(.*\\))@"         (let ((sexp (match-string-no-properties 1)))
-                                  (if sexp (eval (read sexp)) "")))
+    ( "@LISP(\\(.*?\\))@" (let ((sexp (match-string-no-properties 1)))
+                           (if sexp (eval (read sexp) t) "")))
     )
-  "Alist specifying template expandos and the forms that produce their replacement strings.
+  "Alist of template expandos and forms producing their replacements.
 Each element has the shape (REGEXP LISP-CODE ...).")
 
 
 (defun aip/expand-expandos ()
-  "with current file, evaluate and expand all expandos, as defined in
-`aip/expandos-alist'.  The effect is to replace @KEYWORD@ by whatever
-the expansion is defined as, in a new file."
-  (interactive (list 0))
+  "Evaluate and expand all expandos in the current buffer.
+Expandos are defined in `aip/expandos-alist'; each matching @KEYWORD@
+is replaced by the string produced by its associated forms."
+  (interactive)
   (goto-char (point-min))
   (let ((number-of-expanded-variables 0)
         (aip/initial-dot-position nil))
@@ -107,14 +92,11 @@ the expansion is defined as, in a new file."
             (setq l (cdr l))
             ;; Search if it is a known variable
             (if (looking-at regexp)
-                (let* ((the-first-match (match-data))
-                       (new (eval (cons 'progn forms))) )
-                  ;; restore the old match
-                  (store-match-data the-first-match)
+                (let ((new (save-match-data (eval (cons 'progn forms)))))
                   (replace-match new t t)
                   (setq number-of-expanded-variables
-                        (+ 1 number-of-expanded-variables) )
-                  (setq l nil) )
+                        (1+ number-of-expanded-variables))
+                  (setq l nil))
               (if (null l)
                   (forward-char 1) ) ) ) )))
 
@@ -123,11 +105,46 @@ the expansion is defined as, in a new file."
     (message "Note: %s variable(s) expanded."
              number-of-expanded-variables ) ) )
 
+(defvar aip/--extra-alist nil
+  "Explicit template entries last passed to `aip/configure-templates'.")
+
 (defun aip/fixup-auto-insert-alist (alist)
-  "xform my-auto-insert-alist into an alist with items of the form
-PATTERN . [FILENAME fn], suitable for use with auto-insert-mode."
+  "Transform ALIST into entries suitable for `auto-insert-alist'.
+Converts each (PATTERN . FILENAME) pair into
+\(PATTERN . [FILENAME aip/expand-expandos])."
   (mapcar (lambda (item) (cons (car item) (vector (cdr item) 'aip/expand-expandos)))
           alist))
+
+(defun aip/--directory-template-alist (dir)
+  "Scan DIR for files named `Template.<ext>' and return (REGEXP . FILE) pairs."
+  (when (and dir (file-directory-p dir))
+    (let ((entries nil))
+      (dolist (file (directory-files dir nil "\\`Template\\.[^.]+\\'"))
+        (let ((ext (substring file (length "Template."))))
+          (push (cons (concat "\\." (regexp-quote ext) "\\'") file) entries)))
+      (nreverse entries))))
+
+(defun aip/configure-templates (&optional extra-alist explicit-only)
+  "Populate `auto-insert-alist' from EXTRA-ALIST and `auto-insert-directory'.
+Unless EXPLICIT-ONLY is non-nil, files named `Template.<ext>' in
+`auto-insert-directory' are added automatically, with EXTRA-ALIST
+taking precedence on duplicate patterns.  Interactively, reuses the
+last EXTRA-ALIST; with a prefix argument, skips scanning the directory."
+  (interactive (list aip/--extra-alist current-prefix-arg))
+  (setq aip/--extra-alist extra-alist)
+  (let* ((implicit (unless explicit-only
+                     (aip/--directory-template-alist auto-insert-directory)))
+         (deduped-implicit
+          (delq nil
+                (mapcar (lambda (entry)
+                          (unless (assoc (car entry) extra-alist)
+                            entry))
+                        implicit)))
+         (combined (append extra-alist deduped-implicit)))
+    (setq auto-insert-alist (aip/fixup-auto-insert-alist combined))
+    (when (called-interactively-p 'interactive)
+      (message "Configured %d auto-insert template(s)." (length auto-insert-alist)))
+    auto-insert-alist))
 
 
 (provide 'auto-insert-plus)
