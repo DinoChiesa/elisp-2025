@@ -234,20 +234,20 @@
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; dino's modular utilities: dc-paths, dc-sys, dc-edit, dc-cloud, dc-xml
+;; dino's modular utilities: dc-paths, dc-utils, dc-edit, dc-cloud, dc-xml
 ;;
 (use-package dc-paths
   :load-path "~/elisp"
   :pin manual)
 
-(use-package dc-sys
+(use-package dc-utils
   :load-path "~/elisp"
   :pin manual
   :config
-  (dc-sys/cleanup-stale-elpa-packages)
-  (dc-sys/setup-find-file-advice)
-  (dc-sys/setup-calendar-advice)
-  (dc-sys/setup-window-title-hook))
+  (dc-utils/cleanup-stale-elpa-packages)
+  (dc-utils/setup-find-file-advice)
+  (dc-utils/setup-calendar-advice)
+  (dc-utils/setup-window-title-hook))
 
 (use-package dc-edit
   :load-path "~/elisp"
@@ -4944,7 +4944,7 @@ Enable `recentf-mode' if it isn't already."
 ;;
 ;; (define-key global-map (kbd "C-;") nil) ;; works to unset a key
 
-(define-key global-map (kbd "C-x 7")       #'dc-sys/toggle-frame-split)
+(define-key global-map (kbd "C-x 7")       #'dc-utils/toggle-frame-split)
 (define-key global-map (kbd "C-x C-b")     #'ibuffer) ; instead of buffer-list
 (define-key global-map (kbd "C-x 1")       #'delete-other-windows)
 (define-key global-map (kbd "C-x |")       #'align-regexp)
