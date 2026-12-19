@@ -240,7 +240,7 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
   "List of pairs of strings to swap when escaping and unescaping XML.")
 
 (defun dc-xml/unescape-xml-in-region (start end)
-  "Replace XML entities with their character referents in region between START and END."
+  "Replace XML entities with their characters in region between START and END."
   (interactive "r")
   (save-excursion
     (save-restriction
@@ -261,11 +261,11 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
       (goto-char (point-min))
       (cond
        ((and (listp arg) (> (length arg) 0)
-             (re-search-forward (concat "<!-- *" "\\(.*\\n\\)+" " *-->") nil t))
+             (re-search-forward (concat "<!-- *" "\\(.*\n\\)+" " *-->") nil t))
         (goto-char (point-min))
         (re-search-forward "<!-- *" nil t)
         (replace-match "")
-        (goto-char (- (point-max) 1))
+        (goto-char (point-max))
         (re-search-backward " *-->" nil t)
         (replace-match "")
         (goto-char (point-min))
