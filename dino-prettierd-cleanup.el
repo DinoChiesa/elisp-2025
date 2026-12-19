@@ -2,7 +2,7 @@
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Tuesday, March 24, 2026
-;; Package-Requires: (cl-lib)
+;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: utility, processes
 ;; License: New BSD
 
@@ -52,7 +52,7 @@
 
 ;;; Code:
 
-(require 'cl-lib)
+(require 'subr-x)
 
 (defun dino/is-prettierd-process-p (attrs)
   "Return non-nil if ATTRS describes a prettierd daemon process.
@@ -67,7 +67,7 @@ the arguments."
                                 (mapconcat #'identity args " ")
                               (format "%s" args)))
              ;; Tight check: must be node and must be the prettierd daemon
-             (is-node (string-match-p "node\\(\\.exe\\)? " full-args-str))
+             (is-node (string-match-p "\\bnode\\(?:\\.exe\\)?\\b" full-args-str))
              (is-prettierd (and (string-match-p "prettierd" full-args-str)
                                 (string-match-p "daemon\\.js" full-args-str))))
         (and is-node is-prettierd)))))
@@ -112,19 +112,22 @@ the arguments."
          (lambda (proc _event)
            (when (memq (process-status proc) '(exit signal))
              (unwind-protect
-                 (when (zerop (process-exit-status proc))
-                   (let (matching-pids)
-                     (with-current-buffer buf
-                       (dolist (line (split-string (buffer-string) "\r?\n" t "[ \t]+"))
-                         (let ((parts (split-string line)))
-                           (when (>= (length parts) 2)
-                             (let ((pid (string-to-number (nth 0 parts)))
-                                   (ppid (string-to-number (nth 1 parts))))
-                               (when (and (> pid 0)
-                                          (or any-parent (eq ppid emacs-pid)))
-                                 (push pid matching-pids)))))))
-                     (dino/prettierd--kill-pids
-                      (nreverse matching-pids) any-parent dry-run interactive-p)))
+                 (if (zerop (process-exit-status proc))
+                     (let (matching-pids)
+                       (with-current-buffer buf
+                         (dolist (line (split-string (buffer-string) "\r?\n" t "[ \t]+"))
+                           (let ((parts (split-string line)))
+                             (when (>= (length parts) 2)
+                               (let ((pid (string-to-number (nth 0 parts)))
+                                     (ppid (string-to-number (nth 1 parts))))
+                                 (when (and (> pid 0)
+                                            (or any-parent (eql ppid emacs-pid)))
+                                   (push pid matching-pids)))))))
+                       (dino/prettierd--kill-pids
+                        (nreverse matching-pids) any-parent dry-run interactive-p))
+                   (when interactive-p
+                     (message "prettierd cleanup failed (PowerShell exit %d)."
+                              (process-exit-status proc))))
                (when (buffer-live-p buf)
                  (kill-buffer buf))))))))))
 
@@ -143,7 +146,7 @@ If DRY-RUN is non-nil (or called with a prefix arg), only log actions."
         (dolist (pid (list-system-processes))
           (let* ((attrs (process-attributes pid))
                  (ppid (cdr (assoc 'ppid attrs))))
-            (when (and (or any-parent (eq ppid emacs-pid))
+            (when (and (or any-parent (eql ppid emacs-pid))
                        (dino/is-prettierd-process-p attrs))
               (push pid matching-pids))))
         (dino/prettierd--kill-pids
@@ -157,3 +160,4 @@ If DRY-RUN is non-nil (or called with a prefix arg), only log actions."
 (provide 'dino-prettierd-cleanup)
 
 ;;; dino-prettierd-cleanup.el ends here
+

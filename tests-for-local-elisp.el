@@ -33,6 +33,7 @@
 (require 'dc-python-extensions)
 (require 'elisp-fix-indent)
 (require 'dc-timestamp)
+(require 'dino-prettierd-cleanup)
 
 ;;; dc-paths tests
 
@@ -438,6 +439,20 @@
     (dc-ts/insert-timeofday)
     (should (string-match-p (nth 1 (nth 0 dc-ts--time-formats)) (buffer-string)))
     (should-not (equal (buffer-string) "20130820-0848"))))
+
+;;; dino-prettierd-cleanup tests
+
+(ert-deftest dc-test/prettierd-is-process-p ()
+  "Matches node prettierd daemon processes (including quoted paths) and rejects others."
+  (should (dino/is-prettierd-process-p
+           '((args . "/usr/bin/node /opt/prettierd/daemon.js"))))
+  (should (dino/is-prettierd-process-p
+           '((args . "\"C:\\nvm4w\\nodejs\\node.exe\" C:\\nvm4w\\prettierd\\daemon.js"))))
+  (should-not (dino/is-prettierd-process-p
+               '((args . "/usr/bin/node /opt/other/server.js"))))
+  (should-not (dino/is-prettierd-process-p
+               '((args . "/usr/bin/python prettierd/daemon.js"))))
+  (should-not (dino/is-prettierd-process-p '((args . nil)))))
 
 (provide 'tests-for-local-elisp)
 
