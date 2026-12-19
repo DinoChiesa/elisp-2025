@@ -1,0 +1,379 @@
+;;; tests-for-local-elisp.el --- ERT tests for local dc-* elisp modules  -*- coding: utf-8; lexical-binding: t; -*-
+
+;; Author: Dino Chiesa
+;; Keywords: tests
+
+;;; Commentary:
+;;
+;; Focused ERT unit tests for pure logic and cross-platform helpers in
+;; dc-paths.el, dc-edit.el, and dc-utils.el.
+;;
+;; Run interactively in Emacs:
+;;   M-x load-file RET ~/elisp/tests-for-local-elisp.el RET
+;;   M-x ert RET dc-test/ RET
+;;   (Or filter by module: dc-test/paths-, dc-test/edit-, dc-test/utils-)
+;;
+;; Run via emacsclient (uses `ert-run-tests-batch' so it won't kill the server):
+;;   emacsclient --eval '
+;;   (progn
+;;     (load "c:/users/dpchi/elisp/tests-for-local-elisp.el" nil t)
+;;     (ert-run-tests-batch "dc-test/"))'
+
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+(require 'dc-paths)
+(require 'dc-edit)
+(require 'dc-utils)
+(require 'dc-gemini)
+(require 'dc-cloud)
+(require 'dc-xml)
+(require 'dc-sane-sorting)
+(require 'dc-python-extensions)
+
+;;; dc-paths tests
+
+(ert-deftest dc-test/paths-normalize-and-dedupe-first-wins ()
+  "First occurrence wins when deduplicating; non-existent dirs are dropped."
+  (let* ((tmp (make-temp-file "dc-test-paths-" t))
+         (dir-a (file-name-concat tmp "a"))
+         (dir-b (file-name-concat tmp "b"))
+         (missing (file-name-concat tmp "does-not-exist")))
+    (unwind-protect
+        (progn
+          (make-directory dir-a)
+          (make-directory dir-b)
+          (let* ((norm-a (dc-paths/normalize-path dir-a t))
+                 (norm-b (dc-paths/normalize-path dir-b t))
+                 (result (dc-paths/normalize-and-dedupe
+                          (list dir-a missing dir-b dir-a) t)))
+            (should (equal result (list norm-a norm-b)))))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/paths-normalize-path-windows-slashes ()
+  "On Windows, `dc-paths/normalize-path' lowercases drive letter and normalizes slashes."
+  (skip-unless (eq system-type 'windows-nt))
+  (let* ((tmp (make-temp-file "dc-test-win-" t)))
+    (unwind-protect
+        (let ((for-exec (dc-paths/normalize-path tmp t))
+              (for-env (dc-paths/normalize-path tmp nil)))
+          (should (string-match-p "^[a-z]:/" for-exec))
+          (should-not (string-match-p "\\\\" for-exec))
+          (should (string-match-p "^[a-z]:\\\\" for-env))
+          (should-not (string-match-p "/" for-env)))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/paths-fixup-dirs-for-exec-path ()
+  "Reads non-empty, non-comment lines and expands $HOME."
+  (let ((tmp-file (make-temp-file "dc-test-exec-paths-"))
+        (process-environment (cons "HOME=/fake/home" process-environment)))
+    (unwind-protect
+        (progn
+          (with-temp-file tmp-file
+            (insert "# comment line\n\n  $HOME/bin  \n/usr/local/bin\n# another\n"))
+          (should (equal (dc-paths/fixup-dirs-for-exec-path tmp-file)
+                         '("/fake/home/bin" "/usr/local/bin"))))
+      (delete-file tmp-file))))
+
+(ert-deftest dc-test/paths-maybe-add-to-exec-path ()
+  "Deduplicates existing entries and appends only new existing directories."
+  (let* ((tmp (make-temp-file "dc-test-maybe-add-" t))
+         (dir-a (file-name-concat tmp "a"))
+         (dir-b (file-name-concat tmp "b"))
+         (missing (file-name-concat tmp "missing")))
+    (unwind-protect
+        (progn
+          (make-directory dir-a)
+          (make-directory dir-b)
+          (let ((exec-path (list dir-a dir-a missing))
+                (process-environment
+                 (cons (concat "PATH=" (string-join (list dir-a dir-a missing) path-separator))
+                       process-environment)))
+            (dc-paths/maybe-add-to-exec-path (list dir-a dir-b missing))
+            (should (equal exec-path
+                           (list (dc-paths/normalize-path dir-a t)
+                                 (dc-paths/normalize-path dir-b t))))
+            (should (equal (split-string (getenv "PATH") path-separator)
+                           (list (dc-paths/normalize-path dir-a nil)
+                                 (dc-paths/normalize-path dir-b nil))))))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/paths-find-nvm-bin-dir-semver ()
+  "Picks highest semver match (v20.10.0 over v20.9.0) on POSIX NVM layout."
+  (let* ((tmp (make-temp-file "dc-test-nvm-" t))
+         (alias-dir (file-name-concat tmp "alias"))
+         (v9-bin (file-name-concat tmp "versions" "node" "v20.9.0" "bin"))
+         (v10-bin (file-name-concat tmp "versions" "node" "v20.10.0" "bin")))
+    (unwind-protect
+        (progn
+          (make-directory alias-dir t)
+          (make-directory v9-bin t)
+          (make-directory v10-bin t)
+          (with-temp-file (file-name-concat alias-dir "default")
+            (insert "20\n"))
+          (let ((system-type 'gnu/linux)
+                (process-environment (cons (concat "NVM_DIR=" tmp) process-environment)))
+            (should (equal (dc-paths/find-nvm-bin-dir)
+                           (file-name-as-directory v10-bin)))))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/paths-maybe-reorder-exec-path ()
+  "Moves Git/usr/bin and ~/bin to the front of `exec-path'."
+  (let* ((home-fixed (replace-regexp-in-string "\\\\" "/" (file-truename (getenv "HOME")) t t))
+         (home-bin (concat home-fixed "/bin"))
+         (git-bin "c:/Program Files/Git/usr/bin")
+         (exec-path (list "c:/Windows/System32" home-bin "c:/other" git-bin)))
+    (dc-paths/maybe-reorder-exec-path-entries)
+    (should (equal exec-path
+                   (list home-bin git-bin "c:/Windows/System32" "c:/other")))))
+
+(ert-deftest dc-test/paths-find-executable-in-paths ()
+  "Returns full path for executable in search-paths, or nil when absent."
+  (let* ((tmp (make-temp-file "dc-test-exec-" t))
+         (bin (file-name-concat tmp "mytool.exe")))
+    (unwind-protect
+        (progn
+          (with-temp-file bin (insert "stub"))
+          (set-file-modes bin #o755)
+          (should (equal (dc-paths/find-executable-in-paths "mytool.exe" (list tmp))
+                         bin))
+          (should-not (dc-paths/find-executable-in-paths "nonexistent.exe" (list tmp))))
+      (delete-directory tmp t))))
+
+;;; dc-edit tests
+
+(ert-deftest dc-test/edit-fixup-linefeeds ()
+  "Strips CR from entire buffer regardless of point position."
+  (with-temp-buffer
+    (insert "line1\r\nline2\r\nline3\r\n")
+    (goto-char (point-max))
+    (dc-edit/fixup-linefeeds)
+    (should (equal (buffer-string) "line1\nline2\nline3\n"))))
+
+(ert-deftest dc-test/edit-snake-to-camelcase ()
+  "Converts snake_case word at point without overshooting into next word."
+  (with-temp-buffer
+    (insert "foo_bar_baz qux_quux")
+    (goto-char (point-min))
+    (dc-edit/snake-to-camelcase-word-at-point)
+    (should (equal (buffer-string) "fooBarBaz qux_quux"))))
+
+(ert-deftest dc-test/edit-snake-to-camelcase-on-whitespace ()
+  "Does not error when point is not on a word."
+  (with-temp-buffer
+    (insert "   ")
+    (goto-char (point-min))
+    (dc-edit/snake-to-camelcase-word-at-point)
+    (should (equal (buffer-string) "   "))))
+
+(ert-deftest dc-test/edit-camel-to-snakecase ()
+  "Converts camelCase word at point to snake_case."
+  (with-temp-buffer
+    (insert "fooBarBaz quxQuux")
+    (goto-char (point-min))
+    (dc-edit/camel-to-snakecase-word-at-point)
+    (should (equal (buffer-string) "foo_bar_baz quxQuux"))))
+
+(ert-deftest dc-test/edit-sort-words-in-region ()
+  "Sorts words in region both case-sensitively and case-insensitively."
+  (with-temp-buffer
+    (insert "banana Apple cherry")
+    (dc-edit/sort-words-in-region (point-min) (point-max) nil)
+    (should (equal (buffer-string) "Apple banana cherry")))
+  (with-temp-buffer
+    (insert "banana apple Cherry")
+    (dc-edit/sort-words-in-region (point-min) (point-max) t)
+    (should (equal (buffer-string) "apple banana Cherry"))))
+
+(ert-deftest dc-test/edit-sum-column ()
+  "Sums numbers in a rectangular region without switching current buffer."
+  (with-temp-buffer
+    (let ((orig-buf (current-buffer)))
+      (insert "a 10.50 x\nb 20.25 y\nc  4.25 z\n")
+      (dc-edit/sum-column 3 28)
+      (should (eq (current-buffer) orig-buf))
+      (should (equal (car kill-ring) (format "%f" 35.0))))))
+
+(ert-deftest dc-test/edit-base64-encode-file ()
+  "Encodes file contents using built-in base64."
+  (let ((tmp-file (make-temp-file "dc-test-b64-")))
+    (unwind-protect
+        (progn
+          (with-temp-file tmp-file
+            (insert "hello world"))
+          (should (equal (string-trim (dc-edit/base64-encode-file tmp-file))
+                         "aGVsbG8gd29ybGQ=")))
+      (delete-file tmp-file))))
+
+(ert-deftest dc-test/edit-urlencode-urldecode-region ()
+  "Round-trips URL encoding and decoding on a region."
+  (with-temp-buffer
+    (insert "a b&c=d")
+    (dc-edit/urlencode-region (point-min) (point-max))
+    (should (equal (buffer-string) "a%20b%26c%3Dd"))
+    (dc-edit/urldecode-region (point-min) (point-max))
+    (should (equal (buffer-string) "a b&c=d"))))
+
+(ert-deftest dc-test/edit-get-value-from-comments ()
+  "Extracts comment marker values with positive, negative, and 0 line limits."
+  (with-temp-buffer
+    (insert ";; Version: 1.2.3\n;; foo\n;; bar\n;; baz\n;; Key+1: trailing-val\n")
+    (should (equal (dc-edit/get-value-from-comments "Version" 2) "1.2.3"))
+    (should-not (dc-edit/get-value-from-comments "Key+1" 2))
+    (should (equal (dc-edit/get-value-from-comments "Key+1" -2) "trailing-val"))
+    (should (equal (dc-edit/get-value-from-comments "Key+1" 0) "trailing-val"))))
+
+;;; dc-utils tests
+
+(ert-deftest dc-test/utils-cleanup-stale-elpa-packages ()
+  "Keeps highest version directory, ignores regular files, and respects dry-run."
+  (let ((tmp (make-temp-file "dc-test-elpa-" t)))
+    (unwind-protect
+        (let ((old-dir (file-name-concat tmp "foo-20250101.100"))
+              (new-dir (file-name-concat tmp "foo-20260101.200"))
+              (plain-file (file-name-concat tmp "foo-20240101.100")))
+          (make-directory old-dir)
+          (make-directory new-dir)
+          (with-temp-file plain-file (insert "not a dir"))
+          (dc-utils/cleanup-stale-elpa-packages tmp t)
+          (should (file-directory-p old-dir))
+          (should (file-directory-p new-dir))
+          (dc-utils/cleanup-stale-elpa-packages tmp nil)
+          (should-not (file-exists-p old-dir))
+          (should (file-directory-p new-dir))
+          (should (file-exists-p plain-file)))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/utils-find-file-with-line-number ()
+  "Parses file:line:col and leaves plain/Windows paths untouched."
+  (let ((captured-path nil))
+    (with-temp-buffer
+      (insert "line1\nline2\n1234567890\n")
+      (let* ((buf (current-buffer))
+             (fake-find (lambda (p &rest _rest)
+                          (setq captured-path p)
+                          buf)))
+        (dc-utils--find-file-with-line-number fake-find "c:/foo/bar.js:3:5")
+        (should (equal captured-path "c:/foo/bar.js"))
+        (should (= (line-number-at-pos) 3))
+        (should (= (current-column) 4))
+        (dc-utils--find-file-with-line-number fake-find "c:/foo/bar.el")
+        (should (equal captured-path "c:/foo/bar.el"))))))
+
+;;; dc-gemini tests
+
+(ert-deftest dc-test/gemini-parse-properties-file-cache ()
+  "Parses key: value properties, skips comments, handles missing files, and caches by mtime."
+  (let ((tmp-file (make-temp-file "dc-test-gemini-props-"))
+        (dc-gemini--properties-cache nil)
+        (dc-gemini--properties-file-mtime nil))
+    (unwind-protect
+        (let ((dc-gemini-properties-file tmp-file))
+          (with-temp-file tmp-file
+            (insert "# comment\n\nApiKey: secret-123\nModel: gemini-2.5-pro\n"))
+          (should (equal (dc-gemini--read-property-value-from-cache "apikey") "secret-123"))
+          (should (equal (dc-gemini--read-property-value-from-cache "MODEL") "gemini-2.5-pro"))
+          (should-not (dc-gemini--read-property-value-from-cache "missing"))
+          (delete-file tmp-file)
+          (should-not (dc-gemini--read-property-value-from-cache "apikey")))
+      (when (file-exists-p tmp-file)
+        (delete-file tmp-file)))))
+
+;;; dc-cloud tests
+
+(ert-deftest dc-test/cloud-pkce-s256-code-challenge ()
+  "Matches the RFC 7636 Appendix B S256 test vector."
+  (should (equal (dc-cloud/pkce-s256-code-challenge
+                  "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+                 "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")))
+
+(ert-deftest dc-test/cloud-googleapis-project-id ()
+  "Extracts project_id from JSON keyfile and returns nil if file is absent."
+  (let ((tmp-file (make-temp-file "dc-test-gcp-key-")))
+    (unwind-protect
+        (progn
+          (with-temp-file tmp-file
+            (insert "{\"type\":\"service_account\",\"project_id\":\"my-gcp-proj\"}"))
+          (should (equal (dc-cloud/googleapis-project-id tmp-file) "my-gcp-proj"))
+          (delete-file tmp-file)
+          (should-not (dc-cloud/googleapis-project-id tmp-file)))
+      (when (file-exists-p tmp-file)
+        (delete-file tmp-file)))))
+
+;;; dc-xml tests
+
+(ert-deftest dc-test/xml-escape-unescape-html-and-xml ()
+  "Round-trips HTML entities and unescapes XML entities."
+  (with-temp-buffer
+    (insert "<tag attr=\"a&b\">")
+    (dc-xml/escape-html-in-region (point-min) (point-max))
+    (should (equal (buffer-string) "&lt;tag attr=\"a&amp;b\"&gt;"))
+    (dc-xml/unescape-html-in-region (point-min) (point-max))
+    (should (equal (buffer-string) "<tag attr=\"a&b\">")))
+  (with-temp-buffer
+    (insert "&lt;a title=&quot;x&apos;s&quot;&gt;&amp;&lt;/a&gt;")
+    (dc-xml/unescape-xml-in-region (point-min) (point-max))
+    (should (equal (buffer-string) "<a title=\"x's\">&</a>"))))
+
+(ert-deftest dc-test/xml-comment-region-nested ()
+  "Comments and uncomments XML regions containing nested comments."
+  (with-temp-buffer
+    (insert "<root>\n  <!-- inner -->\n</root>\n")
+    (dc-xml/comment-region (point-min) (point-max))
+    (should (string-match-p "^<!--\n" (buffer-string)))
+    (should (string-match-p "< ! - - inner - - >" (buffer-string)))
+    (dc-xml/comment-region (point-min) (point-max) '(4))
+    (should (string-match-p "<!-- inner -->" (buffer-string)))
+    (should-not (string-match-p "< ! - - " (buffer-string)))))
+
+(ert-deftest dc-test/xml-parse-tag-preserves-comments ()
+  "Custom `xml-parse-tag-1' retains XML comments as (nil . comment) nodes."
+  (with-temp-buffer
+    (insert "<root><!-- keep me --><child/></root>")
+    (let* ((tree (car (xml-parse-region (point-min) (point-max))))
+           (children (xml-node-children tree)))
+      (should (equal (car children) '(nil . "<!-- keep me -->")))
+      (should (eq (xml-node-name (cadr children)) 'child)))))
+
+;;; dc-sane-sorting tests
+
+(ert-deftest dc-test/ss-alphaexact-startswith-first ()
+  "Places exact match first, then prefix matches alphabetically, then rest."
+  (cl-letf (((symbol-function 'minibuffer-contents-no-properties)
+             (lambda () "grep")))
+    (should (equal (dc-ss/alphaexact-startswith-first
+                    '("rgrep" "grep-find" "grep" "lgrep" "grep-mode"))
+                   '("grep" "grep-find" "grep-mode" "lgrep" "rgrep")))))
+
+(ert-deftest dc-test/ss-files-sorting ()
+  "Places exact match first, sorts ignoring trailing slash, and puts ./ last."
+  (cl-letf (((symbol-function 'minibuffer-contents-no-properties)
+             (lambda () "~/dir/foo")))
+    (should (equal (dc-ss/files '("./" "foo-bar/" "bar" "foo" "foo/"))
+                   '("foo" "bar" "foo/" "foo-bar/" "./")))))
+
+(ert-deftest dc-test/ss-completion-fn ()
+  "Returns category metadata for supported categories and errors otherwise."
+  (let ((fn (dc-ss/completion-fn '("b" "a") 'sorted-sanely)))
+    (should (equal (funcall fn "" nil 'metadata)
+                   '(metadata (category . sorted-sanely)))))
+  (should-error (dc-ss/completion-fn '("a") 'not-a-category)))
+
+;;; dc-python-extensions tests
+
+(ert-deftest dc-test/pe-has-pep723-p ()
+  "Detects PEP 723 script block within first 2048 chars and ignores absent/late blocks."
+  (with-temp-buffer
+    (insert "#!/usr/bin/env python3\n# /// script\n# dependencies = []\n# ///\n")
+    (should (dc-pe/has-pep723-p)))
+  (with-temp-buffer
+    (insert "print('hello')\n")
+    (should-not (dc-pe/has-pep723-p)))
+  (with-temp-buffer
+    (insert (make-string 2100 ?\n) "# /// script\n")
+    (should-not (dc-pe/has-pep723-p))))
+
+(provide 'tests-for-local-elisp)
+
+;;; tests-for-local-elisp.el ends here
