@@ -1,6 +1,4 @@
-;;; -*- coding: utf-8; lexical-binding: t;  -*-
-
-;;; dc-dired.el --- fixups for dired mode
+;;; dc-dired.el --- fixups for dired mode  -*- coding: utf-8; lexical-binding: t; -*-
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Sat, 31 Mar 2012  10:31
@@ -27,6 +25,7 @@
 
 
 (require 'autorevert)
+(require 'cl-lib)
 (require 'dired)
 (require 'dired-aux)
 (require 'ls-lisp)
@@ -36,10 +35,7 @@
 (defvar dc-dired-time-format-switch "--time-style=long-iso"
   "Switch to use for time format. Always prefixed after rotating the sort switches.")
 
-;; (defun ls-lisp-format-time (file-attr time-index now)
-;;   "################")
-
-(defun dc-dired-available-switches ()
+(defun dc-dired--available-switches ()
   ;; On MacOS, the builtin ls program does not do the -X option. (lame)
   ;; The MacPorts or brew versions of GNU ls does. If it exists, use it.
   ;; the -X is used by dired-fixups for sorting by extension.
@@ -61,7 +57,7 @@
    (t
     '("t" "U" "S" ""))))
 
-(defvar dc-dired-sort-switches-to-cycle (dc-dired-available-switches) ;; eg '("t" "U" "S" "")
+(defvar dc-dired-sort-switches-to-cycle (dc-dired--available-switches) ;; eg '("t" "U" "S" "")
   "The one-character switches to cycle through for dired with `dired-sort-toggle'.
 The toggle scheme: cycle through these switches:  -t  -U -S, and (maybe) -X,
 to sort by:
@@ -71,8 +67,6 @@ to sort by:
   -X = extension (not always available)
   default = name")
 
-(setf (symbol-function 'dc-dired-available-switches) nil)
-
 (defun ls-lisp-format-file-size (f-size human-readable)
   "This is a redefinition of the function from `dired.el'. This
 fixes the formatting of file sizes in dired mode, to support very
@@ -81,15 +75,14 @@ which is up to 10gb.  Some files are larger than that.
 "
   (if (or (not human-readable) (< f-size 1024))
       (format (if (floatp f-size) " %11.0f" " %11d") f-size)
-    (let (post-fixes)
-      (cl-do ((f-size (/ f-size 1024.0) (/ f-size 1024.0))
-              ;; kilo, mega, giga, tera, peta, exa
-              (post-fixes (list "k" "M" "G" "T" "P" "E") (cdr post-fixes)))
-          ((< f-size 1024) (format " %10.0f%s"  f-size (car post-fixes)))))))
+    (cl-do ((f-size (/ f-size 1024.0) (/ f-size 1024.0))
+            ;; kilo, mega, giga, tera, peta, exa
+            (post-fixes (list "k" "M" "G" "T" "P" "E") (cdr post-fixes)))
+        ((< f-size 1024) (format " %10.0f%s" f-size (car post-fixes))))))
 
 
-(defun dc-dired-next-sorting-switch (old)
-  "returns the next sorting switch, a one-character string, after OLD"
+(defun dc-dired--next-sorting-switch (old)
+  "Return the next sorting switch, a one-character string, after OLD."
   (let ((found (member old dc-dired-sort-switches-to-cycle)))
     (or (and found
              (or (cadr found) "t"))
@@ -114,11 +107,11 @@ initial sort."
           (cond
            ;; set new switch to passed-in value
            ((and arg (member arg dc-dired-sort-switches-to-cycle))
-            (dc-dired-generate-new-sorting-switch-string arg))
+            (dc-dired--generate-new-sorting-switch-string arg))
 
            ;; invalid arg; just sort by name
            (arg
-            (dc-dired-generate-new-sorting-switch-string ""))
+            (dc-dired--generate-new-sorting-switch-string ""))
 
            ;; Rotate among the available sort switches.
            (t
@@ -145,7 +138,7 @@ initial sort."
                     (let ((cur-switch (nth n dc-dired-sort-switches-to-cycle)))
                       (if (and (not (string= cur-switch ""))
                                (string-match (concat " -" cur-switch "\\'") switches-without-time-format))
-                          (let ((next-switch (dc-dired-next-sorting-switch cur-switch))
+                          (let ((next-switch (dc-dired--next-sorting-switch cur-switch))
                                 (prefix (substring switches-without-time-format 0 (match-beginning 0))))
                             (setq result
                                   (if (string= next-switch "")
@@ -163,11 +156,11 @@ initial sort."
                         (if (string-match switches-regex switches-without-time-format)
                             (substring switches-without-time-format (match-beginning 0) (match-end 0))
                           "ZZ")))
-                  (dc-dired-generate-new-sorting-switch-string
-                   (dc-dired-next-sorting-switch old-sorting-switch)
+                  (dc-dired--generate-new-sorting-switch-string
+                   (dc-dired--next-sorting-switch old-sorting-switch)
                    switches-without-time-format)))))))))
 
-  (dc-dired-sort-set-modeline dired-actual-switches)
+  (dc-dired--sort-set-modeline dired-actual-switches)
   (if (not (s-blank? dc-dired-time-format-switch))
       (setq dired-actual-switches
             ;; 20260228-1401 - On windows anyway (maybe because of ls-lisp?) if
@@ -180,18 +173,18 @@ initial sort."
   (revert-buffer))
 
 
-(defun dc-dired-generate-new-sorting-switch-string (new &optional old)
+(defun dc-dired--generate-new-sorting-switch-string (new &optional old)
   (concat
    "-la"
-   ;; strip -l and any other sorting switches
+   ;; strip -la and any other sorting switches
    (replace-regexp-in-string
-    (concat "[-l" (mapconcat 'identity dc-dired-sort-switches-to-cycle "") "]")
+    (concat "[-la" (mapconcat 'identity dc-dired-sort-switches-to-cycle "") "]")
     ""
     (or old ""))
    new))
 
 
-(defun dc-dired-sort-set-modeline (switches)
+(defun dc-dired--sort-set-modeline (switches)
   "This is cribbed from the dired-sort-set-modeline fn in `dired.el'.
 This one supports the new search modes defined in the new
 `dc-dired/sort-cycle'.
@@ -242,24 +235,25 @@ prefix arg, the next N files "
                     (window-list))))
 
 (defun dc-dired--other-window-dired-dir (&optional predicate)
-  "If there is a single other visible `dired-mode' buffer, return its `default-directory'
-when PREDICATE (if non-nil) returns non-nil for that directory."
+  "Return the other visible Dired window's directory, if unique.
+When PREDICATE is non-nil, only return it if PREDICATE returns non-nil."
   (let ((others (dc-dired--other-visible-dired-buffers)))
     (when (= (length others) 1)
       (let ((dir (with-current-buffer (car others) default-directory)))
         (when (or (null predicate) (funcall predicate dir))
           dir)))))
 
-(defun dc-dired-copy-or-move-other-window (operation)
-  "Copy or move the marked files to another directory.
-OPERATION is a symbol, either `COPY' or `MOVE' .
+(defun dc-dired--copy-or-move-other-window (operation &optional arg)
+  "Copy or move the marked files (or next ARG files) to another Dired window.
+OPERATION is a symbol, either `COPY' or `MOVE'.
 This works with files or directories."
   (unless (eq major-mode 'dired-mode)
-    (error "works only when current-buffer is in dired-mode"))
+    (error "Works only when current-buffer is in dired-mode"))
   (let ((other-visible-dired-buffers (dc-dired--other-visible-dired-buffers)))
 
     (unless (= (length other-visible-dired-buffers) 1)
-      (error "Can copy only if exactly 2 dired windows are visible"))
+      (error "Can %s only if exactly 2 dired windows are visible"
+             (downcase (symbol-name operation))))
 
     (let ((fns (cond
                 ((eq operation 'COPY)
@@ -267,19 +261,15 @@ This works with files or directories."
                 ((eq operation 'MOVE)
                  '(rename-file rename-file))
                 (t
-                 (error "unsupported operation")
-                 )))
-          (dst-dir (expand-file-name (with-current-buffer (car other-visible-dired-buffers)
-                                       default-directory))))
-      (mapc #'(lambda (f)
-                (let ((fn
-                       (cond
-                        ((file-directory-p f)
-                         (cadr fns))
-                        (t
-                         (car fns)))))
-                 (funcall fn f dst-dir 1)))
-            (dired-get-marked-files nil))
+                 (error "Unsupported operation: %s" operation))))
+          (dst-dir (file-name-as-directory
+                    (expand-file-name
+                     (with-current-buffer (car other-visible-dired-buffers)
+                       default-directory)))))
+      (mapc (lambda (f)
+              (let ((fn (if (file-directory-p f) (cadr fns) (car fns))))
+                (funcall fn f dst-dir 1)))
+            (dired-get-marked-files nil arg))
       (with-current-buffer (car other-visible-dired-buffers)
         (revert-buffer))
       (revert-buffer))))
@@ -288,22 +278,18 @@ This works with files or directories."
 (defun dc-dired/move-file-to-dir-in-other-window (&optional arg)
   "If there are two or more windows, and the current one is in
 dired-mode, and one of the others is also dired-mode, then move
-the file under cursor or the marked files to the directory shown
-in the other dired window. If the current buffer is not in
-dired-mode, or if not exactly 2 windows show dired, then message
-and quit."
+the file under cursor, the marked files, or the next ARG files to the
+directory shown in the other dired window."
   (interactive "P")
-  (dc-dired-copy-or-move-other-window 'MOVE))
+  (dc-dired--copy-or-move-other-window 'MOVE arg))
 
 (defun dc-dired/copy-file-to-dir-in-other-window (&optional arg)
   "If there are two or more windows, and the current one is in
 dired-mode, and one of the others is also dired-mode, then copy
-the file under cursor or the marked files to the directory shown
-in the other dired window. If the current buffer is not in
-dired-mode, or if not exactly 2 windows show dired, then message
-and quit."
+the file under cursor, the marked files, or the next ARG files to the
+directory shown in the other dired window."
   (interactive "P")
-  (dc-dired-copy-or-move-other-window 'COPY))
+  (dc-dired--copy-or-move-other-window 'COPY arg))
 
 
 ;; 20260704-1538: Use built-in auto-revert-mode on visible buffers,
@@ -318,38 +304,10 @@ and quit."
 
 (add-hook 'buffer-list-update-hook #'dc-dired--autorevert-on-switch)
 
-;; 2026-11-17 Superseded by built-in `auto-revert-mode' + `dc-dired--autorevert-on-switch' above.
-;; ;; Auto-update dired buffers with a timer.
-;;
-;; (defvar dc-dired--file-modification-hash (make-hash-table :test 'equal))
-;;
-;; (defun dc-dired--maybe-revert-dired-buffers ()
-;;   (walk-windows
-;;    #'(lambda (win)
-;;        (with-selected-window win
-;;         (when (eq major-mode 'dired-mode)
-;;          (if (file-attributes default-directory)
-;;              ;; there are attributes, the dir exists
-;;              (let ((mod (gethash default-directory dc-dired--file-modification-hash)))
-;;               (unless (and mod
-;;                        (equal mod (nth 5 (file-attributes
-;;                                           default-directory))))
-;;                (setq mod (nth 5 (file-attributes default-directory)))
-;;                (puthash default-directory mod dc-dired--file-modification-hash)
-;;                (dired-revert)))
-;;            ;; else, the dired buffer points to a dir that no longer exists
-;;            (let ((zombie-buffer (window-buffer win)))
-;;             (kill-buffer zombie-buffer))))))
-;;    ;;(condition-case nil (delete-window win) (error nil)))))))
-;;    'no-mini 'all-frames))
-;;
-;; (run-with-idle-timer 1 t 'dc-dired--maybe-revert-dired-buffers)
-
-
 ;; When opening a file from dired, it will use the command guessed here.  A
 ;; function by this name was originally by dired-x, which I do not use, hence
 ;; this definition.
-(defun dired-guess-shell-command (prompt files)
+(defun dired-guess-shell-command (_prompt files)
   "invoked by `dired-read-shell-command' to read the shell command
 for a given file or set of files. This function makes an intelligent guess."
   (if (eq (length files) 1)
@@ -392,15 +350,18 @@ OSes, calls `dired-do-symlink`."
                                  (if file-is-dir "Junction" "SymbolicLink")
                                  (file-name-nondirectory file)))
                  (link-path (read-file-name prompt target-dir default-link-path nil nil #'file-directory-p))
-                 (existing-file (expand-file-name file))
-                 (abs-link (expand-file-name link-path))
+                 (existing-file (replace-regexp-in-string "'" "''" (expand-file-name file) t t))
+                 (abs-link (replace-regexp-in-string "'" "''" (expand-file-name link-path) t t))
                  (cmd (format
                        (if file-is-dir
                            "New-Item -ItemType Junction -Path '%s' -Value '%s'"
                          "New-Item -ItemType SymbolicLink -Path '%s' -Target '%s'")
                        abs-link existing-file)))
             (message "Running PowerShell: %s" cmd)
-            (call-process pwsh nil nil nil "-NoProfile" "-Command" cmd)))
+            (with-temp-buffer
+              (let ((exit-code (call-process pwsh nil t nil "-NoProfile" "-Command" cmd)))
+                (unless (zerop exit-code)
+                  (error "Symlink failed (exit %d): %s" exit-code (string-trim (buffer-string))))))))
         (revert-buffer)
         (when other-dired-dir
           (mapc (lambda (w)
@@ -512,7 +473,8 @@ typing M-n ."
     (expand-file-name path)))
 
 (defun dc-dired--run-scp (src dest-dir)
-  "Run `scp -r -p' synchronously to copy SRC into DEST-DIR, signaling an error on failure."
+  "Run `scp -r -p' synchronously to copy SRC into DEST-DIR.
+Signals an error on non-zero exit."
   (let ((src-arg (dc-dired--to-scp-arg src))
         (dest-arg (dc-dired--to-scp-arg dest-dir))
         ;; `call-process' runs locally and fails if `default-directory' is a
@@ -544,7 +506,7 @@ The destination paths, transformed by FORMAT-PATH, go on the kill ring."
             (when (and (file-remote-p default-dest)
                        (not (file-remote-p default-dest nil t)))
               (message "Connecting to %s..." (file-remote-p default-dest 'host))
-              (file-directory-p default-dest))
+              (ignore (file-directory-p default-dest)))
             (let ((file-name-history history)
                   (default-directory default-dest))
               (read-directory-name
@@ -592,10 +554,13 @@ From a remote (TRAMP) dired buffer, copy to a local directory."
       (dc-dired--copy-files-to
        files "SCP %d file(s) to Cloudtop: "
        dc-dired-cloudtop-base 'dc-dired-cloudtop-history
-       ;; Strip "/scp:cloudtop:/usr/local/google/home/dchiesa/" and prepend "~/"
+       ;; Strip `dc-dired-cloudtop-base' and prepend "~/", or fall back to remote localname
        (lambda (dest)
-         (concat "~/" (file-relative-name dest dc-dired-cloudtop-base)))))))
+         (if (string-prefix-p dc-dired-cloudtop-base dest)
+             (concat "~/" (file-relative-name dest dc-dired-cloudtop-base))
+           (or (file-remote-p dest 'localname) dest)))))))
 
 (provide 'dc-dired)
 
 ;;; dc-dired.el ends here
+

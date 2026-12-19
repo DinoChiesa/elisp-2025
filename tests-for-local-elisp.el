@@ -34,6 +34,7 @@
 (require 'elisp-fix-indent)
 (require 'dc-timestamp)
 (require 'dino-prettierd-cleanup)
+(require 'dc-dired)
 
 ;;; dc-paths tests
 
@@ -487,6 +488,31 @@
   (should-not (dino/is-prettierd-process-p
                '((args . "/usr/bin/python prettierd/daemon.js"))))
   (should-not (dino/is-prettierd-process-p '((args . nil)))))
+
+;;; dc-dired tests
+
+(ert-deftest dc-test/dired-to-scp-arg ()
+  "Converts TRAMP paths to user@host:path and expands local paths."
+  (should (equal (dc-dired--to-scp-arg "/scp:cloudtop:/tmp/foo.txt")
+                 "cloudtop:/tmp/foo.txt"))
+  (should (equal (dc-dired--to-scp-arg "/scp:alice@cloudtop:/tmp/foo.txt")
+                 "alice@cloudtop:/tmp/foo.txt"))
+  (should (equal (dc-dired--to-scp-arg "/tmp/local.txt")
+                 (expand-file-name "/tmp/local.txt"))))
+
+(ert-deftest dc-test/dired-sorting-switches ()
+  "Rotates sort switches and generates collapsed switch strings."
+  (let ((dc-dired-sort-switches-to-cycle '("t" "U" "S" "")))
+    (should (equal (dc-dired--next-sorting-switch "t") "U"))
+    (should (equal (dc-dired--next-sorting-switch "S") ""))
+    (should (equal (dc-dired--next-sorting-switch "") "t"))
+    (should (equal (dc-dired--generate-new-sorting-switch-string "S" "-lat") "-laS"))))
+
+(ert-deftest dc-test/dired-format-file-size ()
+  "Formats small and multi-gigabyte file sizes cleanly."
+  (should (equal (string-trim (ls-lisp-format-file-size 512 t)) "512"))
+  (should (equal (string-trim (ls-lisp-format-file-size (* 20 1024 1024 1024.0) t)) "20G"))
+  (should (equal (string-trim (ls-lisp-format-file-size 123456789012.0 nil)) "123456789012")))
 
 (provide 'tests-for-local-elisp)
 
