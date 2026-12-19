@@ -32,6 +32,7 @@
 (require 'dc-sane-sorting)
 (require 'dc-python-extensions)
 (require 'elisp-fix-indent)
+(require 'dc-timestamp)
 
 ;;; dc-paths tests
 
@@ -398,6 +399,45 @@
                            "  (if a\n"
                            "      b\n"
                            "    nil))\n")))))
+
+;;; dc-timestamp tests
+
+(ert-deftest dc-test/ts-parsers-and-invalid-month ()
+  "Parsers round-trip current time within 10s and return nil on invalid months."
+  (dolist (entry dc-ts--time-formats)
+    (let* ((fmt (nth 0 entry))
+           (regex (nth 1 entry))
+           (parser (nth 2 entry))
+           (formatted (format-time-string fmt))
+           (parsed (funcall parser formatted regex)))
+      (should parsed)
+      (should (dc-ts--time-is-within-seconds parsed 10))))
+  (let ((ybe (nth 2 dc-ts--time-formats))
+        (rfc (nth 1 dc-ts--time-formats)))
+    (should-not (funcall (nth 2 ybe) "2025 NotAMonth 12" (nth 1 ybe)))
+    (should-not (funcall (nth 2 rfc) "Monday, 12 NotAMonth 2025, 10:00" (nth 1 rfc)))))
+
+(ert-deftest dc-test/ts-time-is-within-seconds ()
+  "Accepts timestamps within +/- delta and rejects old or future timestamps."
+  (let ((now (current-time)))
+    (should (dc-ts--time-is-within-seconds now 10))
+    (should-not (dc-ts--time-is-within-seconds (time-subtract now 60) 10))
+    (should-not (dc-ts--time-is-within-seconds (time-add now 60) 10))))
+
+(ert-deftest dc-test/ts-insert-timeofday-cycling ()
+  "Cycles formats on repeated calls and updates old timestamps in the same format."
+  (with-temp-buffer
+    (dc-ts/insert-timeofday)
+    (let ((first (buffer-string)))
+      (should (string-match-p (nth 1 (nth 0 dc-ts--time-formats)) first))
+      (dc-ts/insert-timeofday)
+      (should (string-match-p (nth 1 (nth 1 dc-ts--time-formats)) (buffer-string)))))
+  (with-temp-buffer
+    (insert "20130820-0848")
+    (goto-char (point-min))
+    (dc-ts/insert-timeofday)
+    (should (string-match-p (nth 1 (nth 0 dc-ts--time-formats)) (buffer-string)))
+    (should-not (equal (buffer-string) "20130820-0848"))))
 
 (provide 'tests-for-local-elisp)
 
