@@ -377,6 +377,38 @@
     (insert (make-string 2100 ?\n) "# /// script\n")
     (should-not (dc-pe/has-pep723-p))))
 
+(ert-deftest dc-test/pe-refactor-multiline-imports ()
+  "Splits multiline and multi-symbol imports while leaving single imports alone."
+  (with-temp-buffer
+    (python-mode)
+    (insert "from os import (\n    path,  # comment\n    environ as env,\n)\n"
+            "from sys import argv, exit\n"
+            "from json import loads\n")
+    (dc-pe/refactor-multiline-imports)
+    (should (equal (buffer-string)
+                   (concat "from os import path\n"
+                           "from os import environ as env\n"
+                           "from sys import argv\n"
+                           "from sys import exit\n"
+                           "from json import loads\n")))))
+
+(ert-deftest dc-test/pe-extract-python-imports ()
+  "Extracts single-line and parenthesized multiline Python imports."
+  (with-temp-buffer
+    (python-mode)
+    (insert "import os\n"
+            "x = 1\n"
+            "from typing import (\n    List,\n    Dict,\n)\n")
+    (should (equal (dc-pe/extract-python-imports)
+                   "import os\nfrom typing import (\n    List,\n    Dict,\n)"))))
+
+(ert-deftest dc-test/pe-tool-label-and-prefer-tool ()
+  "Formats prompt labels and promotes preferred tool to the front."
+  (should (equal (dc-pe--tool-label ?i "pyink") "py[i]nk"))
+  (should (equal (dc-pe--tool-label ?x "ruff") "[x]ruff"))
+  (should (equal (dc-pe--prefer-tool '((?g . "gpylint") (?l . "pylint") (?r . "ruff")) 'pylint)
+                 '((?l . "pylint") (?g . "gpylint") (?r . "ruff")))))
+
 ;;; elisp-fix-indent tests
 
 (ert-deftest dc-test/efi-quoted-plist-and-use-package-vc ()

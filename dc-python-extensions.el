@@ -53,16 +53,12 @@
 
 (require 'eglot)
 (require 'dc-gemini)
-(require 'json)
 
 (defvar apheleia-formatters)
 (defvar apheleia-formatter)
 (declare-function apheleia-format-buffer "apheleia" (formatter &optional callback))
 (declare-function flymake-ruff--run-checker "flymake-ruff" (report-fn &rest _args))
-
-;; (defvar dc-pe/original-python-contact nil
-;;   "Storage for the original eglot-server-programs entry for Python.
-;; Will be set on first run.")
+(declare-function python-check "python" (command))
 
 (defun dc-pe/has-pep723-p (&optional _file)
   "Return non-nil if current buffer contains PEP 723 script metadata."
@@ -100,8 +96,8 @@ If a block already exists, do nothing."
 This uses a temporary file to avoid forcing a save of the current buffer,
 allowing the change to be undone within Emacs."
   (interactive "sDependency to add: ")
-  (unless (derived-mode-p 'python-mode 'python-ts-mode)
-    (error "Current buffer is not in python-mode or python-ts-mode"))
+  (unless (derived-mode-p 'python-base-mode)
+    (error "Current buffer is not in a Python mode"))
   (let ((uv (executable-find "uv"))
         (temp-file (make-temp-file "dc-pe-uv-" nil ".py")))
     (unless uv
@@ -147,7 +143,7 @@ C:/Users/me/AppData/Local/uv/cache/env-v2/filename-af3c4e/Scripts/python.exe"
         '( :autoImportCompletions :json-false
            :typeCheckingMode "standard")) ;; off/basic/standard/recommended
   "Default base configuration data for Python LSP workspace/configuration requests,
-used by `dc-pe/basedpyright-workspace-config`.
+used by `dc-pe/basedpyright-workspace-config'.
 
 This list is tailored for basedpyright, specifying analysis options.")
 
@@ -186,7 +182,7 @@ python-mode-hook before `eglot-ensure'."
 (defvar dc-pe/python-lsp-server 'basedpyright
   "Which Python language server to use with Eglot: `basedpyright' or `ty'.")
 
-(defun dc-pe/python-lsp-command (_interactive _project)
+(defun dc-pe--python-lsp-command (_interactive _project)
   "Return the Eglot LSP command based on `dc-pe/python-lsp-server'."
   (pcase dc-pe/python-lsp-server
     ('ty (if (dc-pe--ty-uv-supported-p)
@@ -210,99 +206,18 @@ and restart Eglot if it is active in the current buffer."
 (with-eval-after-load 'eglot
   (setf (alist-get '(python-mode python-ts-mode) eglot-server-programs
                    nil nil #'equal)
-        #'dc-pe/python-lsp-command))
+        #'dc-pe--python-lsp-command))
 
-
-;; (defun dc-pe/python-script-project-finder (dir)
-;;   "If the file has PEP 723 markup, treat its directory as a transient project root.
-;; This allows eglot to trigger the contact-wrapper for this specific file.
-;;
-;; Using a distinct LSP launch/contact per file makes sense and is
-;; required when each file has distinct PEP723 dependency markup."
-;;   (when (and buffer-file-name (dc-pe/has-pep723-p))
-;;     (cons 'transient dir)))
-;;
-;; (with-eval-after-load 'project
-;;   (add-hook 'project-find-functions #'dc-pe/python-script-project-finder -10))
-
-
-
-;; ;; Do not even need this.  This would be required if we needed initializationOptions, but
-;; ;; that is not required for basedpyright.
-;;
-;; (defun dc-pe/python-contact-wrapper (interactive)
-;;   (let* ((file (buffer-file-name))
-;;          (want-per-file-lsp (and file (dc-pe/has-pep723-p)))
-;;          (base-contact
-;;           (if (functionp dc-pe/original-python-contact)
-;;               (funcall dc-pe/original-python-contact interactive)
-;;             dc-pe/original-python-contact)))
-;;
-;;     (if want-per-file-lsp
-;;         (let* ((python-path (expand-file-name (dc-pe/uv-get-pythonexe file)))
-;;                (full-venv-path (file-name-parent-directory (file-name-parent-directory python-path)))
-;;                (where-venvs-reside (file-name-parent-directory full-venv-path))
-;;                (shortname-of-the-actual-venv (file-name-nondirectory (directory-file-name full-venv-path)))
-;;                ;;(site-pkgs (file-name-as-directory (expand-file-name "Lib/site-packages" venv-root)))
-;;                ;;(unique-id (concat "--eglot-unique-id=" (file-name-nondirectory file)))
-;;                (modified-contact
-;;                 (append base-contact
-;;                         (list :initializationOptions
-;;                               ;; I think for basedpyright, providing pythonPath here is ineffectual.
-;;                               ;; From https://github.com/DetachHead/basedpyright/blob/a4030c650bd3f027a4f15bedc74ab4789437bd2f/packages/pyright-internal/src/types.ts#L36
-;;                               ;; The only options supported within initializationOptions are diagnosticMode and disablePullDiagnostics . But even those are not documented clearly, so even those seem suspect.
-;;                               (list :python (list :pythonPath python-path
-;;                                                   :venvPath  (directory-file-name where-venvs-reside)
-;;                                                   :venv shortname-of-the-actual-venv
-;;                                                   )
-;;                                     ;; From this discussion https://github.com/DetachHead/basedpyright/issues/581#issuecomment-2324853696
-;;                                     ;; it seems like both venvPath and venv are supported, and according to the documentation here:
-;;                                     ;; venvPath is "Path to folder with subdirectories that contain virtual environments."
-;;                                     ;; Which means it is not the venv, but the parent of where venvs are found.  And .... I guess venv is
-;;                                     ;; the short name of the actual venv.  But this is all inferred from a few comments. Not from code
-;;                                     ;; and certainly not from documentation.
-;;                                     :basedpyright (list :venvPath  (directory-file-name where-venvs-reside)
-;;                                                         :venv shortname-of-the-actual-venv
-;;                                                         )
-;;
-;;                                     )))))
-;;           modified-contact)
-;;       base-contact)))
-;;
-;;
-;; (with-eval-after-load 'eglot
-;;   (setq dc-pe/original-python-contact
-;;         (copy-tree (cdr (assoc '(python-mode python-ts-mode) eglot-server-programs))))
-;;
-;;   (setf (alist-get '(python-mode python-ts-mode) eglot-server-programs
-;;                    nil nil #'equal)
-;;         #'dc-pe/python-contact-wrapper))
-
-
-;; ;; delete ALL:
-;; (assq-delete-all '(python-mode python-ts-mode) eglot-server-programs)
-
-;; ;; delete FIRST:
-;; (let ((key '(python-mode python-ts-mode)))
-;;   (setq eglot-server-programs
-;;         (let ((found nil))
-;;           (cl-remove-if (lambda (item)
-;;                           (if (and (not found) (equal (car item) key))
-;;                               (setq found t) ;; Mark as found and return true to remove
-;;                             nil))            ;; Keep everything else
-;;                         eglot-server-programs))))
-
-
-(defun dc-pe/find-basedpyright ()
-  "find basedpyright on the current machine."
+(defun dc-pe--find-basedpyright ()
+  "Find basedpyright on the current machine."
   (if (eq system-type 'windows-nt)
       (with-temp-buffer
-        (if (zerop (call-process "where.exe" nil '(t t) nil "basedpyright.ps1" ))
-            (string-trim (buffer-string))))
+        (when (zerop (call-process "where.exe" nil '(t t) nil "basedpyright.ps1"))
+          (car (split-string (buffer-string) "\r?\n" t "[ \t]+"))))
     (executable-find "basedpyright")))
 
 
-(defvar-local dc-pe/flymake-gpylint-process nil)
+(defvar-local dc-pe--flymake-pylint-process nil)
 
 (defun dc-pe/flymake-gpylint (report-fn &rest _args)
   "Flymake backend for gpylint.
@@ -333,12 +248,12 @@ visited file, if any. Otherwise pylint finds its own config."
   "Run COMMAND-PREFIX, a pylint-compatible command, on the buffer via stdin.
 Parse the output into flymake diagnostics and pass them to REPORT-FN."
   (let ((file-name (buffer-file-name)))
-    (when (processp dc-pe/flymake-gpylint-process)
-      (delete-process dc-pe/flymake-gpylint-process))
+    (when (processp dc-pe--flymake-pylint-process)
+      (delete-process dc-pe--flymake-pylint-process))
 
     (let ((source (current-buffer))
           (process-label (file-name-nondirectory (car command-prefix))))
-      (setq dc-pe/flymake-gpylint-process
+      (setq dc-pe--flymake-pylint-process
             (make-process
              :name (concat process-label "-flymake")
              :noquery t
@@ -365,10 +280,12 @@ Parse the output into flymake diagnostics and pass them to REPORT-FN."
                                     (raw-msg (match-string 6))
                                     ;; If it's a syntax error, Pylint strips the extension in the msg.
                                     ;; We put it back for clarity.
-                                    (msg (if (and file-name (string-match (concat "(" (file-name-base file-name) ", line ") raw-msg))
-                                             (replace-regexp-in-string (concat "(" (file-name-base file-name) ", line ")
+                                    (base-pattern (and file-name
+                                                       (concat "(" (regexp-quote (file-name-base file-name)) ", line ")))
+                                    (msg (if (and base-pattern (string-match base-pattern raw-msg))
+                                             (replace-regexp-in-string base-pattern
                                                                        (concat "(" (file-name-nondirectory file-name) ", line ")
-                                                                       raw-msg)
+                                                                       raw-msg t t)
                                            raw-msg))
                                     (severity (cond
                                                ((member type-char '("E" "F")) :error)
@@ -386,11 +303,11 @@ Parse the output into flymake diagnostics and pass them to REPORT-FN."
                      (kill-buffer (process-buffer process))))))))
 
       ;; Send the buffer content to the linter's stdin
-      (process-send-region dc-pe/flymake-gpylint-process (point-min) (point-max))
-      (process-send-eof dc-pe/flymake-gpylint-process))))
+      (process-send-region dc-pe--flymake-pylint-process (point-min) (point-max))
+      (process-send-eof dc-pe--flymake-pylint-process))))
 
 
-(defun dc-pe/rename-python-check-buffer ()
+(defun dc-pe--rename-python-check-buffer ()
   "Rename the Python check buffer to omit the full command. Without this,
 the name of the compilation buffer can be over 180 characters. Not helpful."
   (let ((current-name (buffer-name)))
@@ -416,9 +333,9 @@ it figure out the venv.
 
 If no basedpyright, then fall back to *ruff check*, without checking for
 existence."
-  (if-let* ((basedpyright (dc-pe/find-basedpyright)))
+  (if-let* ((basedpyright (dc-pe--find-basedpyright)))
       (progn
-        (add-hook 'compilation-mode-hook #'dc-pe/rename-python-check-buffer)
+        (add-hook 'compilation-mode-hook #'dc-pe--rename-python-check-buffer)
         (with-eval-after-load 'compile
           (add-to-list 'compilation-error-regexp-alist-alist
                        '(basedpyright
@@ -434,9 +351,10 @@ existence."
                         ;; compilation hangs forever.
                         "pwsh.exe -NonInteractive -Command %s --pythonpath %s "
                       "%s --pythonpath %s ")
-                    basedpyright python-path)
-          basedpyright))
-    "ruff check"))
+                    (shell-quote-argument basedpyright)
+                    (shell-quote-argument python-path))
+          (concat (shell-quote-argument basedpyright) " ")))
+    "ruff check "))
 
 (defun dc-pe--ty-uv-supported-p ()
   "Return non-nil if `ty' (>= 0.0.76) and `uv' (>= 0.12.3) are installed
@@ -471,7 +389,7 @@ Falls back to `ruff check' if `ty' is not installed."
           (if use-uv
               (format "TY_UV=scripts %s check " (shell-quote-argument ty))
             (format "%s check " (shell-quote-argument ty)))))
-    "ruff check"))
+    "ruff check "))
 
 (defun dc-pe/check (&optional arg)
   "Run a Python type/lint check on the current buffer's file.
@@ -480,7 +398,7 @@ With a prefix ARG, prompt to choose between installed checkers."
   (interactive "P")
   (unless (and buffer-file-name (derived-mode-p 'python-base-mode))
     (error "Buffer is not visiting a file, or not in a Python mode"))
-  (let* ((basedpyright (dc-pe/find-basedpyright))
+  (let* ((basedpyright (dc-pe--find-basedpyright))
          (ty (executable-find "ty"))
          (ruff (executable-find "ruff"))
          (available (delq nil
@@ -496,45 +414,11 @@ With a prefix ARG, prompt to choose between installed checkers."
                  ((eq choice ?r) (concat (shell-quote-argument ruff) " check ")))))
       (python-check (concat cmd (shell-quote-argument buffer-file-name))))))
 
-;; (defun dc-pe/refactor-multiline-imports ()
-;;   "Refactor multiline imports \"from ... import (...)\" into multiple single-
-;; line imports.
-;;
-;; This handles indentation and preserves \"as\" aliases. It also attempts to
-;; strip comments within the import block."
-;;   (interactive)
-;;   (unless (derived-mode-p 'python-mode 'python-ts-mode)
-;;     (error "Current buffer is not in python-mode or python-ts-mode"))
-;;   (let ((count 0))
-;;     (save-excursion
-;;       (goto-char (point-min))
-;;       (while (re-search-forward "^\\([ \t]*\\)from \\([^ \t\n]+\\) import\\s-*(" nil t)
-;;         (let* ((indent (match-string 1))
-;;                (module (match-string 2))
-;;                (open-paren-pos (match-end 0))
-;;                (start-of-import (match-beginning 0)))
-;;           (backward-char) ;; move back to the '('
-;;           (condition-case nil
-;;               (let ((end-of-import (progn (forward-list) (point))))
-;;                 (let* ((symbols-text (buffer-substring-no-properties open-paren-pos (1- end-of-import)))
-;;                        ;; Strip comments
-;;                        (clean-symbols-text (replace-regexp-in-string "#.*" "" symbols-text))
-;;                        ;; Split by comma, trim whitespace, and filter empty strings
-;;                        (symbols (delete "" (mapcar #'string-trim (split-string clean-symbols-text "," t))))
-;;                        (new-imports (mapconcat (lambda (s) (format "%sfrom %s import %s" indent module s))
-;;                                                symbols
-;;                                                "\n")))
-;;                   (delete-region start-of-import end-of-import)
-;;                   (insert new-imports)
-;;                   (setq count (1+ count))))
-;;             (error (goto-char (line-end-position)))))))
-;;     (message "Refactored %d multiline import(s)." count)))
-
 (defun dc-pe/refactor-multiline-imports ()
   "Refactor multiline or multi-symbol imports into multiple single-line imports."
   (interactive)
-  (unless (derived-mode-p 'python-mode 'python-ts-mode)
-    (error "Current buffer is not in python-mode or python-ts-mode"))
+  (unless (derived-mode-p 'python-base-mode)
+    (error "Current buffer is not in a Python mode"))
   (let ((count 0))
     (save-excursion
       (goto-char (point-min))
@@ -570,10 +454,10 @@ With a prefix ARG, prompt to choose between installed checkers."
 
 (defun dc-pe/extract-python-imports ()
   "Scan the current buffer and extract Python import statements.
-Verifies that the buffer is in ='python-mode'= or ='python-ts-mode'=.
+Verifies that the buffer is in a Python mode.
 Returns the text of the import lines without text properties."
-  (unless (derived-mode-p 'python-mode 'python-ts-mode)
-    (error "Current buffer is not in python-mode or python-ts-mode"))
+  (unless (derived-mode-p 'python-base-mode)
+    (error "Current buffer is not in a Python mode"))
   (let ((imports))
     (save-excursion
       (save-restriction
@@ -613,7 +497,7 @@ Returns the inferred list of modules as a string like \"[ \"mod1\", \"mod2\" ]\"
       (error "Could not find a dependency list in Gemini's response: %s" text))))
 
 
-(defun dc-pe/py-column-width ()
+(defun dc-pe--py-column-width ()
   "Return a number suitable for various formatters, indicating the python
 buffer max line length."
   (if (bound-and-true-p fill-column) fill-column 86))
@@ -660,42 +544,43 @@ nearest enclosing directory, if any.
 
 With a prefix ARG, prompt the user to select which linter to use."
   (interactive "P")
-  (if (and buffer-file-name
-           (derived-mode-p 'python-base-mode))
-      (let* ((gpylint (executable-find "gpylint"))
-             (pylint (executable-find "pylint"))
-             (ruff (executable-find "ruff"))
-             (file-name (shell-quote-argument buffer-file-name))
-             (available (dc-pe--prefer-tool
-                         (delq nil
-                               (list (when gpylint '(?g . "gpylint"))
-                                     (when pylint  '(?l . "pylint"))
-                                     (when ruff    '(?r . "ruff"))))
-                         (bound-and-true-p dc-pe-linter))))
-        (if (not available)
-            (error "Could not find 'gpylint', 'pylint', or 'ruff' executable")
-          (let ((choice (dc-pe--determine-tool-choice "Lint" available arg)))
-            (cond
-             ((eq choice ?g)
-              (compilation-start
-               (concat
-                gpylint " --mode=base --output-format=text --msg-template='{path}:{line}: [{msg_id}({symbol}), {obj}] {msg}' "
-                buffer-file-name)))
-             ((eq choice ?l)
-              (let ((rc-dir (locate-dominating-file buffer-file-name ".pylintrc")))
-                (compilation-start
-                 (concat
-                  pylint
-                  (if rc-dir
-                      (concat " --rcfile="
-                              (shell-quote-argument
-                               (expand-file-name ".pylintrc" rc-dir)))
-                    "")
-                  " --output-format=text --msg-template='{path}:{line}: [{msg_id}({symbol}), {obj}] {msg}' "
-                  file-name))))
-             ((eq choice ?r)
-              (compilation-start
-               (concat ruff " check " file-name)))))))))
+  (unless (and buffer-file-name
+               (derived-mode-p 'python-base-mode))
+    (error "Buffer is not visiting a file, or not in a Python mode"))
+  (let* ((gpylint (executable-find "gpylint"))
+         (pylint (executable-find "pylint"))
+         (ruff (executable-find "ruff"))
+         (file-name (shell-quote-argument buffer-file-name))
+         (available (dc-pe--prefer-tool
+                     (delq nil
+                           (list (when gpylint '(?g . "gpylint"))
+                                 (when pylint  '(?l . "pylint"))
+                                 (when ruff    '(?r . "ruff"))))
+                     (bound-and-true-p dc-pe-linter))))
+    (if (not available)
+        (error "Could not find 'gpylint', 'pylint', or 'ruff' executable")
+      (let ((choice (dc-pe--determine-tool-choice "Lint" available arg)))
+        (cond
+         ((eq choice ?g)
+          (compilation-start
+           (concat
+            gpylint " --mode=base --output-format=text --msg-template='{path}:{line}: [{msg_id}({symbol}), {obj}] {msg}' "
+            file-name)))
+         ((eq choice ?l)
+          (let ((rc-dir (locate-dominating-file buffer-file-name ".pylintrc")))
+            (compilation-start
+             (concat
+              pylint
+              (if rc-dir
+                  (concat " --rcfile="
+                          (shell-quote-argument
+                           (expand-file-name ".pylintrc" rc-dir)))
+                "")
+              " --output-format=text --msg-template='{path}:{line}: [{msg_id}({symbol}), {obj}] {msg}' "
+              file-name))))
+         ((eq choice ?r)
+          (compilation-start
+           (concat ruff " check " file-name))))))))
 
 
 (defconst dc-pe/python-apheleia-formatters '(pyformat pyink black-custom ruff)
@@ -757,43 +642,44 @@ black, ruff.
 
 With a prefix ARG, prompt the user to select which formatter to use."
   (interactive "P")
-  (if (and buffer-file-name
-           (derived-mode-p 'python-base-mode))
-      (let* ((file-name (shell-quote-argument buffer-file-name))
-             (pyformat (executable-find "pyformat"))
-             (pyink (executable-find "pyink"))
-             (black (executable-find "black"))
-             (ruff (executable-find "ruff"))
-             (available (delq nil
-                              (list (when pyformat '(?p . "pyformat"))
-                                    (when pyink    '(?i . "pyink"))
-                                    (when black    '(?b . "black"))
-                                    (when ruff     '(?r . "ruff"))))))
-        (if (not available)
-            (error "Could not find any of 'pyformat', 'pyink', 'black', or 'ruff' executables")
-          (let ((choice (dc-pe--determine-tool-choice "Format" available arg)))
-            (cond
-             ((eq choice ?p)
-              (compilation-start (concat pyformat " -s 2 -i " file-name)))
-             ((eq choice ?i)
-              (compilation-start (concat pyink " --quiet " file-name)))
-             ((eq choice ?b)
-              (compilation-start
-               (format
-                "%s --line-length %d --preview --enable-unstable-feature string_processing %s"
-                black
-                (dc-pe/py-column-width)
-                file-name)))
-             ((eq choice ?r)
-              (compilation-start
-               (format
-                "%s format --silent --line-length %d %s"
-                ruff
-                (dc-pe/py-column-width)
-                file-name)))))))))
+  (unless (and buffer-file-name
+               (derived-mode-p 'python-base-mode))
+    (error "Buffer is not visiting a file, or not in a Python mode"))
+  (let* ((file-name (shell-quote-argument buffer-file-name))
+         (pyformat (executable-find "pyformat"))
+         (pyink (executable-find "pyink"))
+         (black (executable-find "black"))
+         (ruff (executable-find "ruff"))
+         (available (delq nil
+                          (list (when pyformat '(?p . "pyformat"))
+                                (when pyink    '(?i . "pyink"))
+                                (when black    '(?b . "black"))
+                                (when ruff     '(?r . "ruff"))))))
+    (if (not available)
+        (error "Could not find any of 'pyformat', 'pyink', 'black', or 'ruff' executables")
+      (let ((choice (dc-pe--determine-tool-choice "Format" available arg)))
+        (cond
+         ((eq choice ?p)
+          (compilation-start (concat pyformat " -s 2 -i " file-name)))
+         ((eq choice ?i)
+          (compilation-start (concat pyink " --quiet " file-name)))
+         ((eq choice ?b)
+          (compilation-start
+           (format
+            "%s --line-length %d --preview --enable-unstable-feature string_processing %s"
+            black
+            (dc-pe--py-column-width)
+            file-name)))
+         ((eq choice ?r)
+          (compilation-start
+           (format
+            "%s format --silent --line-length %d %s"
+            ruff
+            (dc-pe--py-column-width)
+            file-name))))))))
 
 (defun dc-pe/uv-run ()
-  "Run the current buffer's file using `uv run` in a compilation buffer."
+  "Run the current buffer's file using `uv run' in a compilation buffer."
   (interactive)
   (if (and buffer-file-name
            (derived-mode-p 'python-base-mode))
