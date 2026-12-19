@@ -31,6 +31,7 @@
 (require 'dc-xml)
 (require 'dc-sane-sorting)
 (require 'dc-python-extensions)
+(require 'elisp-fix-indent)
 
 ;;; dc-paths tests
 
@@ -373,6 +374,30 @@
   (with-temp-buffer
     (insert (make-string 2100 ?\n) "# /// script\n")
     (should-not (dc-pe/has-pep723-p))))
+
+;;; elisp-fix-indent tests
+
+(ert-deftest dc-test/efi-quoted-plist-and-use-package-vc ()
+  "Indents quoted plists and keyword lists cleanly while preserving normal Elisp."
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (setq-local indent-tabs-mode nil)
+    (setq-local lisp-indent-function #'efi/lisp-indent-function)
+    (insert "(setq x '(:a 1\n:b 2\n:c 3))\n\n"
+            "(use-package foo\n:vc (:url \"https://example.com\"\n:rev :newest))\n\n"
+            "(defun bar (a b)\n(if a\nb\nnil))\n")
+    (indent-region (point-min) (point-max))
+    (should (equal (buffer-string)
+                   (concat "(setq x '(:a 1\n"
+                           "          :b 2\n"
+                           "          :c 3))\n\n"
+                           "(use-package foo\n"
+                           "  :vc (:url \"https://example.com\"\n"
+                           "       :rev :newest))\n\n"
+                           "(defun bar (a b)\n"
+                           "  (if a\n"
+                           "      b\n"
+                           "    nil))\n")))))
 
 (provide 'tests-for-local-elisp)
 

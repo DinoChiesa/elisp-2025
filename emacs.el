@@ -3778,7 +3778,7 @@ Does not consider word syntax tables.
   (add-hook 'before-save-hook 'delete-trailing-whitespace 0 t)
   (when (locate-library "elisp-fix-indent")
     (require 'elisp-fix-indent)
-    (advice-add #'calculate-lisp-indent :override #'efi/calculate-lisp-indent))
+    (setq-local lisp-indent-function #'efi/lisp-indent-function))
   )
 
 
