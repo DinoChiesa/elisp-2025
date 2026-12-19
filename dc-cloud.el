@@ -74,9 +74,9 @@ identity tokens)."
                             ""))
              (command-string (format "%s auth %sprint-%s-token%s"
                                      gcloud-pgm app-default tokentype impersonate))
-             (output (replace-regexp-in-string "\n$" "" (shell-command-to-string command-string)))
+             (output (string-trim (shell-command-to-string command-string)))
              (lines (split-string output "\n"))
-             (token (car (last lines))))
+             (token (string-trim (car (last lines)))))
         ;; Conditional Memoization: Only store in hash table if valid
         (when (and (stringp token)
                    (or (string-prefix-p "ya29." token)
@@ -108,21 +108,22 @@ If SERVICE-ACCOUNT is provided, impersonate that service account email."
   "Generate and return a new OAuth token for googleapis.com for a service account,
 given a JSON-KEYFILE that contains a downloaded JSON Key. This
 method of authenticating is a Bad Idea in general."
-  (setq gnutls-algorithm-priority "NORMAL:-VERS-TLS1.3")
   (let ((project-id (dc-cloud/googleapis-project-id json-keyfile)))
     (and
      project-id
      (let* ((command-string
-             (format "node ~/dev/apigee-edge-js-examples/getToken.js -J %s -o %s -v" json-keyfile project-id))
-            (output (replace-regexp-in-string "\n$" "" (shell-command-to-string command-string)))
+             (format "node ~/dev/apigee-edge-js-examples/getToken.js -J %s -o %s -v"
+                     (shell-quote-argument (expand-file-name json-keyfile))
+                     (shell-quote-argument project-id)))
+            (output (string-trim (shell-command-to-string command-string)))
             (lines (split-string output "\n")))
-       (car (last lines))))))
+       (string-trim (car (last lines)))))))
 
 (defun dc-cloud/copy-value-from-key-into-killring (key)
   "Extract a value from the secure keystore into the killring, using KEY."
   (interactive "sKey: ")
   (let ((buf (get-buffer "pwds.txt.gpg"))
-        (regexp (concat "^[ \t]*\\b" key "\\b.+ \\([^ \r\n]+\\)$")))
+        (regexp (concat "^[ \t]*\\b" (regexp-quote key) "\\b.+ \\([^ \r\n]+\\)$")))
     (if buf
         (let ((result
                (with-current-buffer buf
@@ -131,7 +132,7 @@ method of authenticating is a Bad Idea in general."
                      (widen)
                      (goto-char (point-min))
                      (if (re-search-forward regexp nil t)
-                         (or (match-string 1) 1)
+                         (or (match-string-no-properties 1) 1)
                        2))))))
           (cond
            ((numberp result)
@@ -148,39 +149,41 @@ method of authenticating is a Bad Idea in general."
   (interactive)
   (let ((bounds (if (use-region-p)
                     (cons (region-beginning) (region-end))
-                  (bounds-of-thing-at-point 'word))))
+                  (bounds-of-thing-at-point 'filename))))
     (when bounds
-      (let* ((raw-text (buffer-substring-no-properties (car bounds) (cdr bounds)))
-             (ticket-id (s-chop-prefixes '("b" "b/") raw-text))
-             (url (concat "https://b.corp.google.com/issues/" ticket-id)))
-        (browse-url url)))))
+      (let* ((raw-text (string-trim
+                        (buffer-substring-no-properties (car bounds) (cdr bounds))
+                        "[^[:alnum:]]+" "[^[:alnum:]]+"))
+             (ticket-id (s-chop-prefixes '("b/" "b") raw-text)))
+        (unless (string-empty-p ticket-id)
+          (browse-url (concat "https://b.corp.google.com/issues/" ticket-id)))))))
 
 (defun dc-cloud/pkce-s256-code-challenge (verifier)
   "Generate a S256 code challenge from a given VERIFIER: produce
 a base64-url-encoded version of a SHA256 of the given verifier."
-  (let ((hash (secure-hash 'sha256 verifier nil nil t)))
-    (replace-regexp-in-string
-     "=" ""
-     (replace-regexp-in-string
-      "/" "_"
-      (replace-regexp-in-string "+" "-" (base64-encode-string hash t))))))
+  (base64url-encode-string (secure-hash 'sha256 verifier nil nil t) t))
 
 (defun dc-cloud/create-github-repo (&optional dir)
   "Create a GitHub repository for the current project.
-If DIR is nil (or when called interactively with a prefix arg),
-prompt for the directory. Otherwise, use the current `magit-toplevel`."
+When called interactively with a prefix arg, prompt for DIR.
+Otherwise, use DIR if non-nil, or the current `magit-toplevel'."
   (interactive
-   (list (if current-prefix-arg
-             (read-directory-name "Local repo directory: "
-                                  (or (and (fboundp 'magit-toplevel) (magit-toplevel default-directory))
-                                      default-directory))
-           nil)))
-  (let* ((default-directory (or dir (and (fboundp 'magit-toplevel) (magit-toplevel default-directory)) default-directory))
+   (list (when current-prefix-arg
+           (require 'magit nil t)
+           (read-directory-name "Local repo directory: "
+                                (or (and (fboundp 'magit-toplevel) (magit-toplevel default-directory))
+                                    default-directory)))))
+  (unless (require 'magit nil t)
+    (user-error "Package `magit' is not available"))
+  (unless (require 'ghub nil t)
+    (user-error "Package `ghub' is not available"))
+  (let* ((default-directory (expand-file-name
+                             (or dir (magit-toplevel default-directory) default-directory)))
          (repo-name (file-name-nondirectory (directory-file-name default-directory)))
-         (gh-user (and (fboundp 'magit-get) (magit-get "github.user")))
-         (git-user (and (fboundp 'magit-get) (magit-get "user.name")))
-         (user (and (fboundp 'ghub-get-user-name) (ghub-get-user-name "api.github.com"))))
-    (unless (and (fboundp 'magit-git-repo-p) (magit-git-repo-p default-directory))
+         (gh-user (magit-get "github.user"))
+         (git-user (magit-get "user.name"))
+         (user (ghub-get-user-name "api.github.com")))
+    (unless (magit-git-repo-p default-directory)
       (user-error "Directory '%s' is not a Git repository. Run 'magit-init' first" default-directory))
     (unless gh-user
       (user-error "Your GitHub username is not set. Run: git config --global github.user <your-handle>"))
@@ -188,8 +191,8 @@ prompt for the directory. Otherwise, use the current `magit-toplevel`."
       (user-error "Git name not set! Run: git config --global user.name \"Your Name\""))
     (unless user
       (user-error "Could not determine GitHub username. Check your git config or auth-source (~/.authinfo?)"))
-    (if (and (fboundp 'magit-list-remote-names) (member "origin" (magit-list-remote-names)))
-      (user-error "Remote 'origin' already exists in this repository")
+    (if (member "origin" (magit-list-remote-names))
+        (user-error "Remote 'origin' already exists in this repository")
       (condition-case err
           (progn
             (ghub-post "/user/repos" `((name . ,repo-name)))

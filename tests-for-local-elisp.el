@@ -329,6 +329,61 @@
       (when (file-exists-p tmp-file)
         (delete-file tmp-file)))))
 
+(ert-deftest dc-test/cloud-gcloud-auth-print-token-cache-and-crlf ()
+  "Trims CRLF, caches valid tokens within TTL, and skips caching invalid output."
+  (let ((dc-cloud--gcloud-token-cache (make-hash-table :test 'equal))
+        (dc-cloud-gcloud-auth-cache-ttl 60)
+        (calls 0)
+        (fake-output "warning line\r\nya29.valid-token\r\n"))
+    (cl-letf (((symbol-function 'shell-command-to-string)
+               (lambda (_cmd)
+                 (setq calls (1+ calls))
+                 fake-output)))
+      (should (equal (dc-cloud--gcloud-auth-print-token "access") "ya29.valid-token"))
+      (should (= calls 1))
+      ;; Cache hit
+      (should (equal (dc-cloud--gcloud-auth-print-token "access") "ya29.valid-token"))
+      (should (= calls 1))
+      ;; Invalid output is not cached
+      (setq fake-output "ERROR: not logged in\r\n")
+      (should (equal (dc-cloud--gcloud-auth-print-token "identity") "ERROR: not logged in"))
+      (should (= calls 2))
+      (should (equal (dc-cloud--gcloud-auth-print-token "identity") "ERROR: not logged in"))
+      (should (= calls 3)))))
+
+(ert-deftest dc-test/cloud-buganizer-open ()
+  "Parses b/12345, b12345, 12345, and punctuated forms into Buganizer URLs."
+  (let ((opened nil))
+    (cl-letf (((symbol-function 'browse-url)
+               (lambda (url &rest _args) (setq opened url))))
+      (dolist (case '(("b/12345" 1 "https://b.corp.google.com/issues/12345")
+                      ("b/12345" 5 "https://b.corp.google.com/issues/12345")
+                      ("(b/67890)," 3 "https://b.corp.google.com/issues/67890")
+                      ("b54321" 1 "https://b.corp.google.com/issues/54321")
+                      ("99999" 2 "https://b.corp.google.com/issues/99999")))
+        (setq opened nil)
+        (with-temp-buffer
+          (insert (nth 0 case))
+          (goto-char (nth 1 case))
+          (dc-cloud/buganizer-open)
+          (should (equal opened (nth 2 case))))))))
+
+(ert-deftest dc-test/cloud-copy-value-from-key-into-killring ()
+  "Extracts value with literal key matching and handles misses/missing buffer."
+  (let ((kill-ring nil))
+    (with-temp-buffer
+      (insert "apiXkey   wrong-secret\n  api.key   real-secret\n")
+      (let ((fake-buf (current-buffer)))
+        (cl-letf (((symbol-function 'get-buffer)
+                   (lambda (name) (when (equal name "pwds.txt.gpg") fake-buf))))
+          (dc-cloud/copy-value-from-key-into-killring "api.key")
+          (should (equal (car kill-ring) "real-secret"))
+          (dc-cloud/copy-value-from-key-into-killring "nonexistent")
+          (should (equal (car kill-ring) "--")))))
+    (cl-letf (((symbol-function 'get-buffer) (lambda (_name) nil)))
+      (dc-cloud/copy-value-from-key-into-killring "api.key")
+      (should (equal (car kill-ring) "xx")))))
+
 ;;; dc-xml tests
 
 (ert-deftest dc-test/xml-escape-unescape-html-and-xml ()
