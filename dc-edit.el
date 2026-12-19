@@ -33,6 +33,7 @@
   "Replace DOS CR-LF (\\xd\\xa) with Unix LF (\\xa)."
   (interactive)
   (save-excursion
+    (goto-char (point-min))
     (while (search-forward "\xd" nil t)
       (replace-match "" nil t))))
 
@@ -64,7 +65,7 @@ the kill ring instead of inserting. Also works in Dired buffers."
       (if (and (not arg)
                (not buffer-read-only))
           (insert fname)
-        (message fname)))))
+        (message "%s" fname)))))
 
 (defun dc-edit--maybe-delete-file-name-looking-forward (no-extension)
   "If point is on a filename, delete it."
@@ -82,16 +83,18 @@ the kill ring instead of inserting. Also works in Dired buffers."
 filename.
 Optional prefix ARG replaces base filename with no extension."
   (interactive "P")
-  (let* ((no-extension arg)
-         (full-fname (file-name-nondirectory (buffer-file-name)))
-         (fname (if no-extension
-                    (file-name-sans-extension full-fname)
-                  full-fname)))
-    (kill-new fname)
-    (and (re-search-backward dc-edit--filename-edge-regex (line-beginning-position) t)
-         (progn (forward-char)
-                (dc-edit--maybe-delete-file-name-looking-forward no-extension)))
-    (insert fname)))
+  (if-let* ((buf-file (buffer-file-name)))
+      (let* ((no-extension arg)
+             (full-fname (file-name-nondirectory buf-file))
+             (fname (if no-extension
+                        (file-name-sans-extension full-fname)
+                      full-fname)))
+        (kill-new fname)
+        (and (re-search-backward dc-edit--filename-edge-regex (line-beginning-position) t)
+             (progn (forward-char)
+                    (dc-edit--maybe-delete-file-name-looking-forward no-extension)))
+        (insert fname))
+    (message "Buffer is not visiting a file")))
 
 (defun dc-edit/replace-filename-no-extension ()
   "Insert the base name of the file behind the buffer at point, replacing existing."
@@ -109,16 +112,6 @@ Optional prefix ARG replaces base filename with no extension."
   "Toggle the `buffer-modified-p' value for the current buffer."
   (interactive)
   (set-buffer-modified-p (not (buffer-modified-p))))
-
-;; 2026-11-17 I don't think this is being used.
-;; (defun dc-edit/do-markdown ()
-;;   "Remove `delete-trailing-whitespace' from `before-save-hook'.
-;; Helpful when editing markdown files requiring trailing whitespace for linebreaks."
-;;   (interactive)
-;;   (remove-hook 'write-contents-functions #'delete-trailing-whitespace)
-;;   (remove-hook 'write-contents-functions #'delete-trailing-whitespace t)
-;;   (remove-hook 'before-save-hook #'delete-trailing-whitespace)
-;;   (remove-hook 'before-save-hook #'delete-trailing-whitespace t))
 
 (defvar dc-edit-no-untabify-modes '(makefile-mode BSDmakefile salted-file-mode)
   "List of modes for which untabify is not desired on save.")
@@ -142,41 +135,24 @@ Optional prefix ARG replaces base filename with no extension."
   (interactive)
   (revert-buffer t t))
 
-(defun dc-edit/toggle-truncation ()
-  "Toggle the state of `truncate-lines'."
-  (interactive)
-  (setq truncate-lines (not truncate-lines))
-  (redraw-display))
-
 ;;; Base64
-
-(defvar dc-edit-base64-prog
-  (if (eq system-type 'windows-nt)
-      "c:/dev/dotnet/base64.exe"
-    "openssl base64 < ")
-  "Command to generate base64 encoding for a given file, emitting to stdout.")
 
 (defun dc-edit/base64-encode-file (filename)
   "Return base64 encoding of FILENAME."
-  (let ((command (concat dc-edit-base64-prog " " filename)))
-    (shell-command-to-string command)))
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally filename)
+    (base64-encode-region (point-min) (point-max))
+    (buffer-string)))
 
 (defun dc-edit/base64-insert-file (filename)
   "Insert the base64 encoding of FILENAME at point."
   (interactive "*fFile? ")
-  (save-excursion
-    (let* ((beg (point))
-           (fname-quoted (concat "\"" filename "\""))
-           (b64 (replace-regexp-in-string (char-to-string 13) ""
-                                          (dc-edit/base64-encode-file fname-quoted))))
-      (forward-char 1)
-      (forward-char -1)
-      ;; Insert, kill, and yank so the base64 text is also on the kill-ring
-      ;; and remains highlighted between point and mark.
-      (insert b64)
-      (kill-region beg (point))
-      (yank)
-      (exchange-point-and-mark))))
+  (let ((beg (point))
+        (b64 (dc-edit/base64-encode-file filename)))
+    (kill-new b64)
+    (insert b64)
+    (push-mark beg t t)))
 
 ;;; UUIDs
 
@@ -218,8 +194,7 @@ Optional prefix ARG replaces base filename with no extension."
 
 (defun dc-edit/uuid-gen ()
   "Generate a new UUID string and return it."
-  (let ((uuid (shell-command-to-string dc-edit-uuidgen-prog)))
-    (substring uuid 0 -1)))
+  (string-trim (shell-command-to-string dc-edit-uuidgen-prog)))
 
 (defun dc-edit/insert-uuid ()
   "Insert a new UUID at point, replacing any existing UUID under point."
@@ -229,16 +204,17 @@ Optional prefix ARG replaces base filename with no extension."
     (dc-edit/maybe-delete-uuid-under-point)
     (insert uuid)))
 
-(defun dc-edit/csharp-snippet ()
-  "Narrow to enclosing curly brace block."
-  (interactive)
-  (save-excursion
-    (re-search-backward "{")
-    (forward-char 1)
-    (set-mark (point))
-    (re-search-forward "}")
-    (forward-char -1)
-    (narrow-to-region (point) (mark))))
+;; removed , not used?   2026-12-19
+;; (defun dc-edit/csharp-snippet ()
+;;   "Narrow to enclosing curly brace block."
+;;   (interactive)
+;;   (save-excursion
+;;     (re-search-backward "{")
+;;     (forward-char 1)
+;;     (set-mark (point))
+;;     (re-search-forward "}")
+;;     (forward-char -1)
+;;     (narrow-to-region (point) (mark))))
 
 (defun dc-edit/file-contents-as-string (filename)
   "Get the contents of FILENAME as a string."
@@ -246,10 +222,11 @@ Optional prefix ARG replaces base filename with no extension."
     (insert-file-contents filename)
     (buffer-substring-no-properties (point-min) (point-max))))
 
-(defun dc-edit/log (label text &rest args)
-  "Log message control string TEXT with ARGS prefixed by LABEL."
-  (let ((msg (apply #'format text args)))
-    (message "%s %s %s" label (format-time-string "%H:%M:%S") msg)))
+;; removed , not used?   2026-12-19
+;; (defun dc-edit/log (label text &rest args)
+;;   "Log message control string TEXT with ARGS prefixed by LABEL."
+;;   (let ((msg (apply #'format text args)))
+;;     (message "%s %s %s" label (format-time-string "%H:%M:%S") msg)))
 
 (defun dc-edit/urlencode-region (start end)
   "URL-encode the string in region from START to END."
@@ -272,22 +249,22 @@ Optional prefix ARG replaces base filename with no extension."
 (defun dc-edit/sum-column (start end)
   "Sum a column of numbers in rectangular region between START and END."
   (interactive "r")
-  (copy-rectangle-to-register 9 start end)
-  (set-buffer (get-buffer-create "*calc-sum*"))
-  (erase-buffer)
-  (insert-register 9)
-  (let ((sum 0))
-    (while (re-search-forward "[0-9]*\\.?[0-9]+" nil t)
-      (setq sum (+ sum (string-to-number (match-string 0)))))
-    (if (fboundp 'paste-to-osx)
-        (paste-to-osx (format "%f" sum)))
+  (let ((lines (extract-rectangle start end))
+        (sum 0))
+    (with-temp-buffer
+      (insert (string-join lines "\n"))
+      (goto-char (point-min))
+      (while (re-search-forward "[0-9]*\\.?[0-9]+" nil t)
+        (setq sum (+ sum (string-to-number (match-string 0))))))
+    (kill-new (format "%f" sum))
     (message "Sum: %f" sum)))
 
-(defun dc-edit/insert-as-self (char n)
-  "Insert CHAR N times simulating `self-insert-command'."
-  (let ((last-command-event char)
-        (repeat (or n 1)))
-    (self-insert-command repeat)))
+;; removed , not used?   2026-12-19
+;; (defun dc-edit/insert-as-self (char n)
+;;   "Insert CHAR N times simulating `self-insert-command'."
+;;   (let ((last-command-event char)
+;;         (repeat (or n 1)))
+;;     (self-insert-command repeat)))
 
 (defun dc-edit/insert-paired-quotes (arg)
   "Skip the char if typeover of matching ending quote; otherwise insert pair."
@@ -316,9 +293,10 @@ Optional prefix ARG replaces base filename with no extension."
         (forward-char)
       (self-insert-command (prefix-numeric-value arg)))))
 
-(defun dc-edit/escape-braces-in-regex (str)
-  "Replace { with \\{ and } with \\} in STR."
-  (replace-regexp-in-string "\\(\u007b\\|\u007d\\)" "\\\\\\1" str nil nil))
+;; removed , not used?   2026-12-19
+;; (defun dc-edit/escape-braces-in-regex (str)
+;;   "Replace { with \\{ and } with \\} in STR."
+;;   (replace-regexp-in-string "\\(\u007b\\|\u007d\\)" "\\\\\\1" str nil nil))
 
 ;;; Casing & Word Sorting
 
@@ -343,14 +321,17 @@ Optional prefix ARG replaces base filename with no extension."
 (defun dc-edit/snake-to-camelcase-word-at-point ()
   "Convert snake_case to camelCase for the word at point."
   (interactive)
-  (save-excursion
-    (let* ((bounds (bounds-of-thing-at-point 'word))
-           (start (car bounds))
-           (end (cdr bounds)))
-      (goto-char start)
-      (let ((case-fold-search nil))
-        (while (re-search-forward "_\\([a-z]\\)" end t)
-          (replace-match (upcase (match-string 1)) t t))))))
+  (when-let* ((bounds (bounds-of-thing-at-point 'symbol)))
+    (save-excursion
+      (let ((start (car bounds))
+            (end (copy-marker (cdr bounds)))
+            (case-fold-search nil))
+        (unwind-protect
+            (progn
+              (goto-char start)
+              (while (re-search-forward "_\\([a-z]\\)" end t)
+                (replace-match (upcase (match-string 1)) t t)))
+          (set-marker end nil))))))
 
 (defun dc-edit/sort-words-in-region (begin end &optional case-insensitive)
   "Sort words in region between BEGIN and END.
@@ -386,24 +367,20 @@ point's column."
 (defun dc-edit/shfmt-buffer ()
   "Run shfmt on current buffer."
   (interactive)
-  (let ((shfmt-cmd "~/go/bin/shfmt"))
-    (when (file-exists-p shfmt-cmd)
-      (let ((orig-point (point))
-            (command
-             (mapconcat 'identity
-                        `(,shfmt-cmd
-                          "--filename" ,(buffer-file-name) "-ln"
-                          ,(cl-case (bound-and-true-p sh-shell)
-                             (sh "posix")
-                             (bash "bash")
-                             (t "bash"))
-                          "-i"
-                          ,(number-to-string (if (boundp 'sh-basic-offset) sh-basic-offset 4))
-                          "-")
-                        " ")))
-        (message "shfmt-buffer command: %s" command)
-        (dc-edit/shell-command-on-buffer command)
-        (goto-char orig-point)))))
+  (let ((shfmt-cmd (expand-file-name "~/go/bin/shfmt")))
+    (if (file-exists-p shfmt-cmd)
+        (let ((args `("-ln"
+                      ,(cl-case (bound-and-true-p sh-shell)
+                         (sh "posix")
+                         (bash "bash")
+                         (t "bash"))
+                      "-i"
+                      ,(number-to-string (if (boundp 'sh-basic-offset) sh-basic-offset 4))
+                      ,@(when-let* ((fname (buffer-file-name)))
+                          (list "--filename" fname))
+                      "-")))
+          (apply #'dc-edit--format-buffer-with-command shfmt-cmd args))
+      (message "Cannot find shfmt at %s" shfmt-cmd))))
 
 (defun dc-edit--format-buffer-with-command (program &rest args)
   "Filter the current buffer through PROGRAM with ARGS, replacing on exit 0."
@@ -418,7 +395,10 @@ point's column."
                        program nil out-buf nil args))))
         (if (zerop exit-code)
             (with-current-buffer source-buf
-              (replace-buffer-contents out-buf)
+              (replace-region-contents (point-min) (point-max)
+                                       (if (version< emacs-version "31.1")
+                                           (lambda () out-buf)
+                                         out-buf))
               (goto-char (min saved-point (point-max))))
           (error "%s failed (exit %d): %s"
                  (file-name-nondirectory program)
@@ -459,10 +439,10 @@ point's column."
 If LINE-LIMIT is positive, searches the first LINE-LIMIT lines.
 If LINE-LIMIT is negative, searches the final |LINE-LIMIT| lines.
 If LINE-LIMIT is 0, searches the entire buffer."
-  (let (start search-limit)
-    (save-excursion
-      (save-restriction
-        (widen)
+  (save-excursion
+    (save-restriction
+      (widen)
+      (let (start search-limit)
         (cond ((> line-limit 0)
                (goto-char (setq start (point-min)))
                (forward-line line-limit)
@@ -473,18 +453,15 @@ If LINE-LIMIT is 0, searches the entire buffer."
                (setq start (point)))
               (t
                (setq start (point-min))
-               (setq search-limit (point-max))))))
-    (save-excursion
-      (save-restriction
-        (widen)
+               (setq search-limit (point-max))))
         (let ((re-string
-               (concat "\\b" marker-string "[ \t]*:[ \t]*\\(.+\\)$")))
-          (if (and start
-                   (< (goto-char start) search-limit)
-                   (re-search-forward re-string search-limit 'move))
-              (buffer-substring-no-properties
-               (match-beginning 1)
-               (match-end 1))))))))
+               (concat "\\b" (regexp-quote marker-string) "[ \t]*:[ \t]*\\(.+\\)$")))
+          (when (and start
+                     (< (goto-char start) search-limit)
+                     (re-search-forward re-string search-limit 'move))
+            (buffer-substring-no-properties
+             (match-beginning 1)
+             (match-end 1))))))))
 
 (provide 'dc-edit)
 
