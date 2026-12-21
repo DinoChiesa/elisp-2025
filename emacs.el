@@ -119,9 +119,9 @@
 (setq tty-menu-open-use-tmm t) ;; 20250717-0619 - F10 will invoke `tmm-menubar'
 (setq visible-bell nil)
 (setq ring-bell-function `(lambda ()
-                            (set-face-background 'default "DodgerBlue")
-                            (sit-for 0.001)
-                            (set-face-background 'default "black")))
+                           (set-face-background 'default "DodgerBlue")
+                           (sit-for 0.001)
+                           (set-face-background 'default "black")))
 
 (setq emacs-lisp-docstring-fill-column 80)
 (setq scroll-error-top-bottom t) ;; move cursor when scrolling not possible
@@ -314,7 +314,7 @@
 
 (eval-after-load "grep"
   '(progn
-     (grep-apply-setting 'grep-command "grep -H -i -n ")))
+    (grep-apply-setting 'grep-command "grep -H -i -n ")))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Some configuration specific for system-types.
@@ -515,7 +515,9 @@
 (use-package indent-bars
   ;; helpful for yaml, elisp, json and etc.
   :defer 19
-  :ensure t )
+  :ensure t
+  :custom
+  (indent-bars-no-stipple-char ?┊))
 
 (use-package x509-mode
   ;; View certs, CRLs, & related, in emacs. Relies on the
@@ -1324,8 +1326,8 @@ server program."
 
   (eval-after-load "flycheck"
     '(progn
-       (add-to-list
-        'flycheck-disabled-checkers 'go-build))) ;; go-gofmt?
+      (add-to-list
+       'flycheck-disabled-checkers 'go-build))) ;; go-gofmt?
 
   ;; 20230918-1015
   (when (boundp 'apheleia-formatters)
@@ -1801,7 +1803,7 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
 ;; image-dired
 (eval-after-load "image-dired"
   '(progn
-     (require 'image-dired-fixups)))
+    (require 'image-dired-fixups)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; image-mode
@@ -1845,21 +1847,26 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; yaml
 
+(defun dino-yaml-mode-fn ()
+  "Hook for `yaml-mode' and `yaml-ts-mode'."
+  (interactive)
+  (turn-on-font-lock)
+  (turn-on-auto-revert-mode)
+  (display-line-numbers-mode)
+  ;;(yaml-pretty-mode) ;; not necessary if I am using indent-bars-mode
+  (keymap-local-set "C-c C-c" #'comment-region)
+  ;;(make-local-variable 'indent-tabs-mode)
+  (setq-local indent-tabs-mode nil
+              indent-bars-starting-column 0
+              indent-bars-spacing-override 2)
+  (when (fboundp 'indent-bars-mode)
+    (indent-bars-mode 1)))
+
 (use-package yaml-mode
   :defer t
   :ensure t
-  :init (defun dino-yaml-mode-fn ()
-          "My hook for YAML mode"
-          (interactive)
-          (turn-on-font-lock)
-          (turn-on-auto-revert-mode)
-          (display-line-numbers-mode)
-          (yaml-pretty-mode)
-          (define-key yaml-mode-map (kbd "C-c C-c")  #'comment-region)
-          ;;(make-local-variable 'indent-tabs-mode)
-          (setq indent-tabs-mode nil))
-  :config (require 'yaml-pretty-mode)
-  :hook  dino-yaml-mode-fn )
+  :hook ((yaml-mode . dino-yaml-mode-fn)
+         (yaml-ts-mode . dino-yaml-mode-fn)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Typescript
@@ -1922,32 +1929,32 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
     (setf (alist-get 'pwsh-format apheleia-formatters)
           `("pwsh" "-NoProfile" "-Command"
             ,(concat "Invoke-Formatter "
-              "-ScriptDefinition ($input | Out-String) "
-              "-Settings @{IncludeDefaultRules=$true; "
-              "Rules=@{PSUseConsistentIndentation=@{Enable=$true; IndentationSize=2}} }")))
+                     "-ScriptDefinition ($input | Out-String) "
+                     "-Settings @{IncludeDefaultRules=$true; "
+                     "Rules=@{PSUseConsistentIndentation=@{Enable=$true; IndentationSize=2}} }")))
     (setf (alist-get 'powershell-mode apheleia-mode-alist) 'pwsh-format)
     (setf (alist-get 'powershell-ts-mode apheleia-mode-alist) 'pwsh-format))
   (eval-after-load "hideshow"
     '(progn
-       ;; hideshow for powershell
-       (setq dpc-hs-settings-for-powershell-mode
-        '(powershell-mode
-          "{"                                 ;; regexp for start block
-          "}"                                 ;; regexp for end block
-          "[ \\t]*#"                          ;; regexp for comment start
-          forward-sexp                        ;; hs-forward-sexp-func
-          hs-c-like-adjust-block-beginning    ;; c-like adjust (1 char)
-          ))
+      ;; hideshow for powershell
+      (setq dpc-hs-settings-for-powershell-mode
+            '(powershell-mode
+              "{"                                 ;; regexp for start block
+              "}"                                 ;; regexp for end block
+              "[ \\t]*#"                          ;; regexp for comment start
+              forward-sexp                        ;; hs-forward-sexp-func
+              hs-c-like-adjust-block-beginning    ;; c-like adjust (1 char)
+              ))
 
-       ;; replace:
-       ;;(setf (cdr (rassoc 'powershell-mode hs-special-modes-alist) ) something-here)
+      ;; replace:
+      ;;(setf (cdr (rassoc 'powershell-mode hs-special-modes-alist) ) something-here)
 
-       ;; shadow:
-       ;; (add-to-list 'hs-special-modes-alist dpc-hs-settings-for-powershell-mode )
+      ;; shadow:
+      ;; (add-to-list 'hs-special-modes-alist dpc-hs-settings-for-powershell-mode )
 
-       ;; delete:
-       ;; (assq-delete-all 'powershell-mode hs-special-modes-alist)
-       (unless (assoc 'powershell-mode hs-special-modes-alist)
+      ;; delete:
+      ;; (assq-delete-all 'powershell-mode hs-special-modes-alist)
+      (unless (assoc 'powershell-mode hs-special-modes-alist)
         (push dpc-hs-settings-for-powershell-mode hs-special-modes-alist)))))
 
 
@@ -3363,28 +3370,28 @@ just auto-corrects on common mis-spellings by me."
 
 (eval-after-load "csharp-mode"
   '(progn
-     (require 'compile)
-     (add-hook 'csharp-mode-hook 'dino-csharp-mode-fn)
-     (add-hook 'csharp-ts-mode-hook 'dino-csharp-ts-mode-fn)
+    (require 'compile)
+    (add-hook 'csharp-mode-hook 'dino-csharp-mode-fn)
+    (add-hook 'csharp-ts-mode-hook 'dino-csharp-ts-mode-fn)
 
-     ;; 20250126-1013 - adjustments for indentation.
-     ;; Discover these with treesit-explore-mode .
-     ;; This one is for the open curly for the using statement.
-     ;; (The using _directive_ (for import at top of file) is different.)
-     (setf (cdr (car csharp-ts-mode--indent-rules))
-      (cons
-       '((parent-is "using_statement") parent-bol 0)
-       (cdr (car csharp-ts-mode--indent-rules))))
-     ;; This rule is for the opening curly brace on anonymous lambdas, when the
-     ;; open curly is on a new line.
-     (setf (cdr (car csharp-ts-mode--indent-rules))
-      (cons
-       '((parent-is "lambda_expression") parent-bol 0)
-       (cdr (car csharp-ts-mode--indent-rules))))
-     ;; 20250223-1328 - this may not be necessary in emacs 30.1; bears further testing.
-     ;; (if (fboundp 'apheleia-mode)
-     ;;     (add-hook 'apheleia-post-format-hook #'dino-maybe-eglot-reconnect))
-     ))
+    ;; 20250126-1013 - adjustments for indentation.
+    ;; Discover these with treesit-explore-mode .
+    ;; This one is for the open curly for the using statement.
+    ;; (The using _directive_ (for import at top of file) is different.)
+    (setf (cdr (car csharp-ts-mode--indent-rules))
+          (cons
+           '((parent-is "using_statement") parent-bol 0)
+           (cdr (car csharp-ts-mode--indent-rules))))
+    ;; This rule is for the opening curly brace on anonymous lambdas, when the
+    ;; open curly is on a new line.
+    (setf (cdr (car csharp-ts-mode--indent-rules))
+          (cons
+           '((parent-is "lambda_expression") parent-bol 0)
+           (cdr (car csharp-ts-mode--indent-rules))))
+    ;; 20250223-1328 - this may not be necessary in emacs 30.1; bears further testing.
+    ;; (if (fboundp 'apheleia-mode)
+    ;;     (add-hook 'apheleia-post-format-hook #'dino-maybe-eglot-reconnect))
+    ))
 
 (use-package csharp-ts-mode-navigation
   :defer t
@@ -3417,75 +3424,75 @@ just auto-corrects on common mis-spellings by me."
 (eval-after-load "compile"
   '(progn
 
-     ;; Each elt has the form (SYMBOL REGEXP FILE [LINE COLUMN TYPE
-     ;; HYPERLINK HIGHLIGHT...]).  If REGEXP matches, the FILE'th
-     ;; subexpression gives the file name, and the LINE'th subexpression
-     ;; gives the line number.  The COLUMN'th subexpression gives the
-     ;; column number on that line.
+    ;; Each elt has the form (SYMBOL REGEXP FILE [LINE COLUMN TYPE
+    ;; HYPERLINK HIGHLIGHT...]).  If REGEXP matches, the FILE'th
+    ;; subexpression gives the file name, and the LINE'th subexpression
+    ;; gives the line number.  The COLUMN'th subexpression gives the
+    ;; column number on that line.
 
-     (mapcar
+    (mapcar
 
-      (lambda (x)
-        (add-to-list 'compilation-error-regexp-alist-alist x)
-        (add-to-list
-         'compilation-error-regexp-alist (car x)))
+     (lambda (x)
+       (add-to-list 'compilation-error-regexp-alist-alist x)
+       (add-to-list
+        'compilation-error-regexp-alist (car x)))
 
-      (list
-       ;;    '(jslint
-       ;;  "^[ \t]*\\([A-Za-z.0-9_: \\-]+\\)(\\([0-9]+\\)[,]\\( *[0-9]+\\))\\( Microsoft JScript runtime error\\| JSLINT\\): \\(.+\\)$" 1 2 3)
+     (list
+      ;;    '(jslint
+      ;;  "^[ \t]*\\([A-Za-z.0-9_: \\-]+\\)(\\([0-9]+\\)[,]\\( *[0-9]+\\))\\( Microsoft JScript runtime error\\| JSLINT\\): \\(.+\\)$" 1 2 3)
 
-       ;; Microsoft VJC:
-       ;;sample.java(6,1) : error J0020: Expected 'class' or 'interface'
-       '(msvjc "\\(\\([a-zA-Z]:\\)?[^:(\t\n]+\\)(\\([0-9]+\\)[,]\\([0-9]+\\)): \\(error\\|warning\\) VJS[0-9]+:" 1 3 4)
-
-
-       ;; Microsoft Xaml:
-       ;;sample.xaml(6,1) : error J0020: Expected 'class' or 'interface'
-       '(xaml "\\(\\([a-zA-Z]:\\)?[^:(\t\n]+\\)(\\([0-9]+\\)[,]\\([0-9]+\\)): \\(error\\|warning\\) VJS[0-9]+:" 1 3 4)
-
-       ;; Microsoft C/C++:
-       ;;  keyboard.c(537) : warning C4005: 'min' : macro redefinition
-       ;;  d:\tmp\test.c(23) : error C2143: syntax error : missing ';' before 'if'
-       ;;  .\cppcli1.cpp(36): error C2059: syntax error : 'public'
-       ;;  e:\projects\myce40\tok.h(85) : error C2236: unexpected 'class' '$S1'
-       ;;  myc.cpp(14) : error C3149: 'class System::String' : illegal use of managed type 'String'; did you forget a '*'?
-       ;;   ("\\(\\([a-zA-Z]:\\)?[^:(\t\n]+\\)(\\([0-9]+\\)) ?\: \\(error\\|warning\\) C[0-9]+:" 1 3)
-       '(msvc "^[ \t]*\\([A-Za-z0-9\\.][^\n(]*\\.\\(cpp\\|c\\|h\\)\\)(\\([0-9]+\\)) *: +\\(error\\|fatal error\\|warning\\) C[0-9]+:" 1 3)
+      ;; Microsoft VJC:
+      ;;sample.java(6,1) : error J0020: Expected 'class' or 'interface'
+      '(msvjc "\\(\\([a-zA-Z]:\\)?[^:(\t\n]+\\)(\\([0-9]+\\)[,]\\([0-9]+\\)): \\(error\\|warning\\) VJS[0-9]+:" 1 3 4)
 
 
-       ;; Microsoft RESX compiler
-       ;;  c:\dev\XPathVisualizerTool.resx(257,5): error MSB3103: Invalid Resx file. Invalid length
-       '(ms-resx "^[ \t]*\\([A-Za-z0-9\\.][^\n(]*\\.resx\\)(\\([0-9]+\\)[,]\\([0-9]+\\)) ?: +\\(warning\\) MSB[0-9]+:" 1 2 3 1)
+      ;; Microsoft Xaml:
+      ;;sample.xaml(6,1) : error J0020: Expected 'class' or 'interface'
+      '(xaml "\\(\\([a-zA-Z]:\\)?[^:(\t\n]+\\)(\\([0-9]+\\)[,]\\([0-9]+\\)): \\(error\\|warning\\) VJS[0-9]+:" 1 3 4)
 
-       '(ms-resx "^[ \t]*\\([A-Za-z0-9\\.][^\n(]*\\.resx\\)(\\([0-9]+\\)[,]\\([0-9]+\\)) ?: +\\(error\\) MSB[0-9]+:" 1 2 3 2)
+      ;; Microsoft C/C++:
+      ;;  keyboard.c(537) : warning C4005: 'min' : macro redefinition
+      ;;  d:\tmp\test.c(23) : error C2143: syntax error : missing ';' before 'if'
+      ;;  .\cppcli1.cpp(36): error C2059: syntax error : 'public'
+      ;;  e:\projects\myce40\tok.h(85) : error C2236: unexpected 'class' '$S1'
+      ;;  myc.cpp(14) : error C3149: 'class System::String' : illegal use of managed type 'String'; did you forget a '*'?
+      ;;   ("\\(\\([a-zA-Z]:\\)?[^:(\t\n]+\\)(\\([0-9]+\\)) ?\: \\(error\\|warning\\) C[0-9]+:" 1 3)
+      '(msvc "^[ \t]*\\([A-Za-z0-9\\.][^\n(]*\\.\\(cpp\\|c\\|h\\)\\)(\\([0-9]+\\)) *: +\\(error\\|fatal error\\|warning\\) C[0-9]+:" 1 3)
 
 
-       ;; Candle.exe or light.exe (wix SDK)
-       ;;
-       ;; c:\dinoch\dev\WiX\FirstTry\First.wxs(19) : error CNDL0006 : Blah blah blah
-       '(wix-candle "^[ \t]*\\([A-Za-z0-9][^\r\n](+\\.wxs\\)(\\([0-9]+\\)) ?: +\\(error\\|warning\\) \\(CNDL\\|LGHT\\)[0-9]+ *:" 1 2)
+      ;; Microsoft RESX compiler
+      ;;  c:\dev\XPathVisualizerTool.resx(257,5): error MSB3103: Invalid Resx file. Invalid length
+      '(ms-resx "^[ \t]*\\([A-Za-z0-9\\.][^\n(]*\\.resx\\)(\\([0-9]+\\)[,]\\([0-9]+\\)) ?: +\\(warning\\) MSB[0-9]+:" 1 2 3 1)
+
+      '(ms-resx "^[ \t]*\\([A-Za-z0-9\\.][^\n(]*\\.resx\\)(\\([0-9]+\\)[,]\\([0-9]+\\)) ?: +\\(error\\) MSB[0-9]+:" 1 2 3 2)
 
 
-       ;; Sun javac.exe, and javadoc
-       ;;
-       ;; javac:
-       ;; TestClient.java:222: cannot find symbol
-       ;;
-       ;; javadoc:
-       ;; .\Message.java:110: warning - Tag @see: can't find fetch(String) in ionic.Msmq.Message
-       '(javac "^\\([\.\\A-Za-z0-9][^\n:]+\\.java\\):\\([0-9]+\\): +\\([^\n]+\\)$" 1 2)
+      ;; Candle.exe or light.exe (wix SDK)
+      ;;
+      ;; c:\dinoch\dev\WiX\FirstTry\First.wxs(19) : error CNDL0006 : Blah blah blah
+      '(wix-candle "^[ \t]*\\([A-Za-z0-9][^\r\n](+\\.wxs\\)(\\([0-9]+\\)) ?: +\\(error\\|warning\\) \\(CNDL\\|LGHT\\)[0-9]+ *:" 1 2)
 
-       ;; makefiles (nmake)
-       ;;
-       ;; makefile(136) : fatal error U1033: syntax error : ':' unexpected
-       '(nmake "^\\(makefile\\)(\\([0-9]+\\)) +: +\\([^\n]+\\)$" 1 2)
 
-       ;; elisp  (byte-compile-file)
-       ;; emacs.el:53:2:Warning: `set-face-underline' is an obsolete function (as of Emacs 22.1)
-       '(elisp "^\\([\.\\A-Za-z0-9][^\n:]+\\.el\\):\\([0-9]+\\):\\([0-9]+\\):\\(\\(Error\\|Warning\\): [^\n]+\\)$" 1 2 3)
-       ))
+      ;; Sun javac.exe, and javadoc
+      ;;
+      ;; javac:
+      ;; TestClient.java:222: cannot find symbol
+      ;;
+      ;; javadoc:
+      ;; .\Message.java:110: warning - Tag @see: can't find fetch(String) in ionic.Msmq.Message
+      '(javac "^\\([\.\\A-Za-z0-9][^\n:]+\\.java\\):\\([0-9]+\\): +\\([^\n]+\\)$" 1 2)
 
-     ))
+      ;; makefiles (nmake)
+      ;;
+      ;; makefile(136) : fatal error U1033: syntax error : ':' unexpected
+      '(nmake "^\\(makefile\\)(\\([0-9]+\\)) +: +\\([^\n]+\\)$" 1 2)
+
+      ;; elisp  (byte-compile-file)
+      ;; emacs.el:53:2:Warning: `set-face-underline' is an obsolete function (as of Emacs 22.1)
+      '(elisp "^\\([\.\\A-Za-z0-9][^\n:]+\\.el\\):\\([0-9]+\\):\\([0-9]+\\):\\(\\(Error\\|Warning\\): [^\n]+\\)$" 1 2 3)
+      ))
+
+    ))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3542,8 +3549,8 @@ Does not consider word syntax tables.
 
 (eval-after-load "php-mode"
   '(progn
-     (require 'compile)
-     ))
+    (require 'compile)
+    ))
 
 
 
@@ -4475,10 +4482,10 @@ counteracts that. "
 
 (eval-after-load "compile"
   '(progn
-     (setq compilation-scroll-output "first-error")
-     ;;(setq-default compile-command (concat nmake.exe " "))
-     (setq-default compile-command "make ")
-     ))
+    (setq compilation-scroll-output "first-error")
+    ;;(setq-default compile-command (concat nmake.exe " "))
+    (setq-default compile-command "make ")
+    ))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; salted files
@@ -4568,15 +4575,15 @@ counteracts that. "
 
     (eval-after-load "url"
       '(progn
-         (defun dino-url-http-cleaner-request (old-function &rest arguments)
+        (defun dino-url-http-cleaner-request (old-function &rest arguments)
           "make url-http be less chatty when sending requests"
           (let (url-mime-charset-string
                 url-extensions-header
                 (url-user-agent "User-Agent: emacs/url-http.el\r\n"))
-           (apply old-function arguments)))
-         ;; to disable at runtime:
-         ;; (ad-disable-advice 'url-http-create-request 'around 'dino-url-eliminate-giant-useless-header)
-         (advice-add #'url-http-create-request :around #'dino-url-http-cleaner-request)))))
+            (apply old-function arguments)))
+        ;; to disable at runtime:
+        ;; (ad-disable-advice 'url-http-create-request 'around 'dino-url-eliminate-giant-useless-header)
+        (advice-add #'url-http-create-request :around #'dino-url-http-cleaner-request)))))
 
 
 
