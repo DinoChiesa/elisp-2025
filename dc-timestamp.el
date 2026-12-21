@@ -1,13 +1,23 @@
 ;;; dc-timestamp.el --- Insert and cycle timestamp strings  -*- coding: utf-8; lexical-binding: t; -*-
+;;
+;; Author     : Dino Chiesa <dpchiesa@hotmail.com>
+;; Keywords   : convenience, calendar
 
 ;;; Commentary:
-;; Utility functions for inserting timestamps into files while cycling through
-;; various formats (YYYYMMDD-HHMM, long form, ISO 8601, etc.).
+;;
+;; Interactive commands for inserting timestamps at point:
+;;
+;; - `dc-ts/insert-timeofday': inserts a formatted timestamp (starting with
+;;   "%A, %e %B %Y, %H:%M" in `text-mode' and "%Y%m%d-%H%M" otherwise).
+;;   Invoking it with point on an existing timestamp updates it in place;
+;;   repeated invocations within 10 seconds cycle through the formats in
+;;   `dc-ts--time-formats'.  With a prefix argument (or in minibuffer /
+;;   `wdired-mode'), always inserts the default "%Y%m%d-%H%M" format.
+;;
+;; - `dc-ts/insert-currentTimeMillis': inserts the current Unix epoch time
+;;   in milliseconds.
 
 ;;; Code:
-
-(defconst dc-ts--punctuation-regex "[\\!\?\"\.'#$%&*+/;<=>@^`|~]"
-  "Regexp for punctuation.")
 
 (defconst dc-ts--monthnames-and-numbers
   '(("jan" . 1) ("feb" . 2) ("mar" . 3)
@@ -18,7 +28,8 @@
     ("march" . 3) ("april" . 4) ("june" . 6)
     ("july" . 7) ("august" . 8)
     ("september" . 9) ("october" . 10)
-    ("november" . 11) ("december" . 12)))
+    ("november" . 11) ("december" . 12))
+  "Alist mapping lowercase English month names and abbreviations to 1-12.")
 
 (defconst dc-ts--time-formats
   '(("%Y%m%d-%H%M"
@@ -45,7 +56,7 @@
 ;; format; defaulting missing seconds to 0 would break cycling past :10.
 
 (defun dc-ts--encode-local-time (seconds minute hour day month year)
-  "Encode local time fields with automatic DST detection."
+  "Encode SECONDS, MINUTE, HOUR, DAY, MONTH, YEAR with automatic DST."
   (encode-time (list seconds minute hour day month year nil -1 nil)))
 
 (defun dc-ts--monthname-to-number (monthname)
@@ -103,41 +114,38 @@
           (seconds (string-to-number (match-string 7 str))))
       (dc-ts--encode-local-time seconds minute hour day month year))))
 
-(defun dc-ts--maybe-delete-time-string-looking-forward ()
-  "If point is looking at a known time string, delete it.
-Return (INDEX . DELETED-STRING) on match, or nil otherwise."
-  (let ((ix 0)
-        found)
-    (while (and (< ix (length dc-ts--time-formats))
-                (not found))
-      (let ((regex (nth 1 (nth ix dc-ts--time-formats))))
-        (if (looking-at regex)
-            (let ((deleted (buffer-substring-no-properties (match-beginning 0) (match-end 0))))
-              (delete-region (match-beginning 0) (match-end 0))
-              (setq found (cons ix deleted)))
-          (setq ix (1+ ix)))))
-    found))
-
 (defun dc-ts--maybe-delete-time-string-under-point ()
-  "If point is on a known time string, delete it.
-Return (INDEX . DELETED-STRING) on match, or nil otherwise."
-  (save-excursion
-    (save-match-data
-      (or
-       ;; 1. try current position.
-       (dc-ts--maybe-delete-time-string-looking-forward)
-       ;; 2. try searching back to punctuation.
-       (and (re-search-backward dc-ts--punctuation-regex (line-beginning-position) t)
-            (progn (forward-char)
-                   (dc-ts--maybe-delete-time-string-looking-forward)))
-       ;; 3. try searching back to whitespace.
-       (and (re-search-backward "[[:space:]]" (line-beginning-position) t)
-            (progn (forward-char)
-                   (dc-ts--maybe-delete-time-string-looking-forward)))
-       ;; 4. move back to BOL, try there.
-       (progn
-         (beginning-of-line)
-         (dc-ts--maybe-delete-time-string-looking-forward))))))
+  "If point is on a valid known time string, delete it and move to its start.
+Scans the current line for all formats in `dc-ts--time-formats' that
+span point, validates with the format's parser before deleting, and
+prefers the longest valid match.  Return (INDEX . PARSED-TIME) on match,
+or nil otherwise."
+  (let ((orig-point (point))
+        (line-beg (line-beginning-position))
+        (line-end (line-end-position))
+        (best nil)
+        (ix 0))
+    (save-excursion
+      (save-match-data
+        (dolist (entry dc-ts--time-formats)
+          (let ((regex (nth 1 entry))
+                (parser (nth 2 entry)))
+            (goto-char line-beg)
+            (while (re-search-forward regex line-end t)
+              (let ((beg (match-beginning 0))
+                    (end (match-end 0)))
+                (when (<= beg orig-point end)
+                  (let* ((matched (buffer-substring-no-properties beg end))
+                         (parsed (save-match-data (funcall parser matched regex))))
+                    (when (and parsed
+                               (or (null best)
+                                   (> (- end beg) (- (nth 3 best) (nth 2 best)))))
+                      (setq best (list ix parsed beg end))))))))
+          (setq ix (1+ ix)))))
+    (when best
+      (delete-region (nth 2 best) (nth 3 best))
+      (goto-char (nth 2 best))
+      (cons (nth 0 best) (nth 1 best)))))
 
 (defun dc-ts--time-is-within-seconds (the-time delta-seconds)
   "Return non-nil if THE-TIME is within DELTA-SECONDS of `current-time'."
@@ -158,41 +166,30 @@ the newly inserted timestamp. With prefix ARG (or in minibuffer/wdired),
 always inserts the default YYYYMMDD-HHMM format."
   (interactive "P")
   (cond
-   ((or (window-minibuffer-p) (equal major-mode 'wdired-mode) arg)
+   ((or (window-minibuffer-p) (eq major-mode 'wdired-mode) arg)
     (let ((time-format (car (nth 0 dc-ts--time-formats))))
       (save-excursion
         (insert (format-time-string time-format)))))
    (t
-    (let* ((deleted (dc-ts--maybe-delete-time-string-under-point))
-           (ix (car deleted))
-           (deleted-str (cdr deleted)))
-      (when (numberp ix)
-        (let* ((entry (nth ix dc-ts--time-formats))
-               (previous-time (funcall (nth 2 entry) deleted-str (nth 1 entry))))
-          (when (and previous-time
-                     (not (dc-ts--time-is-within-seconds previous-time 10)))
-            (setq ix (1- ix)))))
-
-      (setq ix (if (numberp ix) (1+ ix)
-                 (if (equal major-mode 'text-mode) 1 0)))
-
-      (when (>= ix (length dc-ts--time-formats))
-        (setq ix 0))
-
-      (let ((orig-point (point)))
-        (insert (format-time-string (car (nth ix dc-ts--time-formats))))
-        (push-mark)
-        (goto-char orig-point))))))
+    (let* ((found (dc-ts--maybe-delete-time-string-under-point))
+           (ix (cond
+                ((null found)
+                 (if (eq major-mode 'text-mode) 1 0))
+                ((dc-ts--time-is-within-seconds (cdr found) 10)
+                 (mod (1+ (car found)) (length dc-ts--time-formats)))
+                (t
+                 (car found))))
+           (orig-point (point)))
+      (insert (format-time-string (car (nth ix dc-ts--time-formats))))
+      (push-mark)
+      (goto-char orig-point)))))
 
 ;; On Sunday, 7 December 2025, calling this interactively had a 10-13s delay
 ;; that vanished after restarting Emacs (likely an unrelated transient issue).
 (defun dc-ts/insert-currentTimeMillis ()
   "Insert current Unix epoch time in milliseconds (like Java currentTimeMillis)."
   (interactive)
-  (let* ((time-float (float-time))
-         (millis-float (* time-float 1000.0))
-         (millis-int (truncate millis-float)))
-    (insert (number-to-string millis-int))))
+  (insert (number-to-string (car (time-convert nil 1000)))))
 
 (provide 'dc-timestamp)
 

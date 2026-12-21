@@ -555,6 +555,44 @@
     (should (string-match-p (nth 1 (nth 0 dc-ts--time-formats)) (buffer-string)))
     (should-not (equal (buffer-string) "20130820-0848"))))
 
+(ert-deftest dc-test/ts-insert-timeofday-point-placement-and-validation ()
+  "Preserves unrelated timestamps on the same line, handles mid-timestamp point, and ignores invalid months."
+  ;; Point at EOL after an earlier timestamp does not delete the earlier timestamp
+  (with-temp-buffer
+    (insert "20130820-0848 some note ")
+    (goto-char (point-max))
+    (dc-ts/insert-timeofday)
+    (should (string-prefix-p "20130820-0848 some note " (buffer-string)))
+    (should (string-match-p (concat "^20130820-0848 some note "
+                                    (nth 1 (nth 0 dc-ts--time-formats)) "$")
+                            (buffer-string))))
+  ;; Point in the middle of a multi-word timestamp after a comment prefix updates in place
+  (with-temp-buffer
+    (insert "// Tuesday, 20 August 2013, 08:48")
+    (search-backward "August")
+    (dc-ts/insert-timeofday)
+    (should (string-match-p (concat "^// " (nth 1 (nth 1 dc-ts--time-formats)) "$")
+                            (buffer-string))))
+  ;; Point on the HH:MM:SS portion of an ISO 8601 timestamp replaces the whole ISO timestamp
+  (with-temp-buffer
+    (insert "2013-08-20T08:48:00")
+    (search-backward "48")
+    (dc-ts/insert-timeofday)
+    (should (string-match-p (concat "^" (nth 1 (nth 4 dc-ts--time-formats)) "$")
+                            (buffer-string))))
+  ;; Non-month text like "2026 Foo 12" is not deleted
+  (with-temp-buffer
+    (insert "2026 Foo 12")
+    (goto-char (point-min))
+    (dc-ts/insert-timeofday)
+    (should (string-suffix-p "2026 Foo 12" (buffer-string)))))
+
+(ert-deftest dc-test/ts-insert-currentTimeMillis ()
+  "Inserts a numeric Unix epoch millisecond timestamp."
+  (with-temp-buffer
+    (dc-ts/insert-currentTimeMillis)
+    (should (string-match-p "\\`[0-9]\\{13,\\}\\'" (buffer-string)))))
+
 ;;; dino-prettierd-cleanup tests
 
 (ert-deftest dc-test/prettierd-is-process-p ()
