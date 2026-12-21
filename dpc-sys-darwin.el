@@ -2,23 +2,29 @@
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Saturday,  5 April 2025, 20:28
-;; Package-Requires: (package)
-;; URL:
-;; X-URL:
 ;; Version: 2025.04.05
 ;; Keywords: utility
 ;; License: New BSD
 
 ;;; Commentary:
+;;
+;; macOS-specific Emacs configuration:
+;; - `dpcmac/open-in-finder' (bound to <f8>): open `default-directory' in Finder.
+;; - PATH setup via `path-helper'.
+;; - GNU `gls' detection for `dired' (with `ls-lisp' fallback).
+;; - GUI font and initial frame sizing.
 
 ;;; Code:
 
+(require 'cl-lib)
 
-(defun open-in-finder ()
-  "Open current folder in Finder. Works on Mac, in dired mode."
+(defun dpcmac/open-in-finder ()
+  "Open `default-directory' in macOS Finder."
   (interactive)
-  (shell-command "open ."))
-(keymap-global-set "<f8>" #'open-in-finder)
+  (when (file-remote-p default-directory)
+    (user-error "Cannot open remote directory in Finder: %s" default-directory))
+  (call-process "open" nil 0 nil (expand-file-name default-directory)))
+(keymap-global-set "<f8>" #'dpcmac/open-in-finder)
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -53,30 +59,34 @@
 ;; which apparently can cause "Listing directory failed but ‘access-file’" when
 ;; using dired.  This supposedly fixes it. But requires a homebrew gls.
 
-(let ((gls-fqpath "/opt/homebrew/bin/gls"))
-  (cond
-   ((file-exists-p gls-fqpath)
-    (setq insert-directory-program "/opt/homebrew/bin/gls"))
-   (t
-    (message "Did not find gls; consider brew install coreutils")
-    ;; Alternative: just use lisp code to get the directory listings. This is
-    ;; slower, but it is functional.
-    (require 'ls-lisp)
-    (setq ls-lisp-use-insert-directory-program nil))))
+(if-let* ((gls (or (executable-find "gls")
+                   (cl-find-if #'file-executable-p
+                               '("/opt/homebrew/bin/gls"
+                                 "/opt/homebrew/opt/coreutils/bin/gls"
+                                 "/usr/local/bin/gls"
+                                 "/usr/local/opt/coreutils/bin/gls"
+                                 "/opt/local/bin/gls")))))
+    (setq insert-directory-program gls)
+  (message "Did not find gls; consider brew install coreutils")
+  ;; Alternative: just use lisp code to get the directory listings. This is
+  ;; slower, but it is functional.
+  (require 'ls-lisp)
+  (setq ls-lisp-use-insert-directory-program nil))
 
 
 (defun dpcmac/font-available-p (font-name)
-  "Return t if FONT-NAME is available on the current system."
-  (if (find-font (font-spec :name font-name)) t nil))
+  "Return t if FONT-NAME is available on the current GUI display."
+  (and (display-graphic-p)
+       (if (find-font (font-spec :name font-name)) t nil)))
 
+(when (display-graphic-p)
+  (let ((fonts '("IBM Plex Mono" "JetBrains Mono" "Menlo")))
+    (cl-loop for font in fonts
+             when (dpcmac/font-available-p font)
+             return (set-face-attribute 'default nil :family font :height 120 :weight 'normal)))
 
-(let ((fonts '("IBM Plex Mono" "JetBrains Mono" "Menlo")))
-  (cl-loop for font in fonts
-           when (dpcmac/font-available-p font)
-           return (set-face-attribute 'default nil :family font :height 120 :weight 'normal)))
-
-(when (dpcmac/font-available-p "Apple Color Emoji")
-  (set-fontset-font t 'emoji (font-spec :family "Apple Color Emoji") nil 'prepend))
+  (when (dpcmac/font-available-p "Apple Color Emoji")
+    (set-fontset-font t 'emoji (font-spec :family "Apple Color Emoji") nil 'prepend)))
 
 
 (setq initial-frame-alist
@@ -84,3 +94,5 @@
         (height . 42) (width . 148)))
 
 (provide 'dpc-sys-darwin)
+
+;;; dpc-sys-darwin.el ends here
