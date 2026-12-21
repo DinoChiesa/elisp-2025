@@ -36,6 +36,7 @@
 (require 'dino-prettierd-cleanup)
 (require 'dc-dired)
 (require 'auto-insert-plus)
+(require 'dc-g3)
 
 ;;; dc-paths tests
 
@@ -766,6 +767,64 @@
             (aip/configure-templates '(("\\.py\\'" . "Custom.py")) t)
             (should (equal auto-insert-alist
                            '(("\\.py\\'" . ["Custom.py" aip/expand-expandos]))))))
+      (delete-directory tmp t))))
+
+;;; dc-g3 tests
+
+(ert-deftest dc-test/g3-normalize-subpath ()
+  "Normalizes relative and google3 paths, collapses .., and rejects invalid inputs."
+  (should (equal (dc-g3--normalize-subpath "edge/prism") "edge/prism/"))
+  (should (equal (dc-g3--normalize-subpath "  /google/src/files/head/depot/google3/edge/prism/  ")
+                 "edge/prism/"))
+  (should (equal (dc-g3--normalize-subpath "/google/src/cloud/dchiesa/ws/google3/edge/prism/..")
+                 "edge/"))
+  (should-error (dc-g3--normalize-subpath "/google/src/cloud/dchiesa/ws/google3/")
+                :type 'user-error)
+  (should-error (dc-g3--normalize-subpath "/tmp/not-google3")
+                :type 'user-error)
+  (should-error (dc-g3--normalize-subpath nil)
+                :type 'user-error))
+
+(ert-deftest dc-test/g3-current-citc-workspace ()
+  "Extracts workspace name with or without trailing slash and returns nil outside CitC."
+  (let ((dc-g3-cloud-dir "/google/src/cloud/dchiesa"))
+    (let ((default-directory "/google/src/cloud/dchiesa/my-ws/google3/edge/"))
+      (should (equal (dc-g3--current-citc-workspace) "my-ws")))
+    (let ((default-directory "/google/src/cloud/dchiesa/my-ws"))
+      (should (equal (dc-g3--current-citc-workspace) "my-ws")))
+    (let ((default-directory "/tmp/other/"))
+      (should-not (dc-g3--current-citc-workspace)))))
+
+(ert-deftest dc-test/g3-get-workspaces ()
+  "Returns sorted workspace directories excluding .citc and regular files."
+  (let ((tmp (make-temp-file "dc-test-g3-ws-" t)))
+    (unwind-protect
+        (progn
+          (make-directory (file-name-concat tmp "ws-b"))
+          (make-directory (file-name-concat tmp "ws-a"))
+          (make-directory (file-name-concat tmp ".citc"))
+          (with-temp-file (file-name-concat tmp "plain-file") (insert ""))
+          (should (equal (dc-g3--get-workspaces tmp) '("ws-a" "ws-b")))
+          (should-not (dc-g3--get-workspaces (file-name-concat tmp "missing"))))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/g3-favorites-persistence ()
+  "Adds, persists, reloads, and removes favorites cleanly."
+  (let ((tmp (make-temp-file "dc-test-g3-favs-" t)))
+    (unwind-protect
+        (let ((dc-g3-favorites-file (file-name-concat tmp "g3-favorites.el"))
+              (dc-g3-default-favorites '("edge/prism/"))
+              (dc-g3--favorites 'unset))
+          (should (equal (dc-g3--load-favorites) '("edge/prism/")))
+          (dc-g3/add-favorite "/google/src/files/head/depot/google3/foo/bar")
+          (should (equal dc-g3--favorites '("edge/prism/" "foo/bar/")))
+          ;; Reload from disk
+          (setq dc-g3--favorites 'unset)
+          (should (equal (dc-g3--load-favorites) '("edge/prism/" "foo/bar/")))
+          ;; Remove and reload
+          (dc-g3/remove-favorite "foo/bar/")
+          (setq dc-g3--favorites 'unset)
+          (should (equal (dc-g3--load-favorites) '("edge/prism/"))))
       (delete-directory tmp t))))
 
 (provide 'tests-for-local-elisp)
