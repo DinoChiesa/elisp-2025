@@ -35,6 +35,7 @@
 (require 'dc-timestamp)
 (require 'dino-prettierd-cleanup)
 (require 'dc-dired)
+(require 'auto-insert-plus)
 
 ;;; dc-paths tests
 
@@ -592,6 +593,82 @@
   (should (equal (string-trim (ls-lisp-format-file-size 512 t)) "512"))
   (should (equal (string-trim (ls-lisp-format-file-size (* 20 1024 1024 1024.0) t)) "20G"))
   (should (equal (string-trim (ls-lisp-format-file-size 123456789012.0 nil)) "123456789012")))
+
+;;; auto-insert-plus tests
+
+(ert-deftest dc-test/aip-expand-expandos-core ()
+  "Expands filename, env, escape, and @DOT@ expandos and leaves literal @ alone."
+  (let ((process-environment (cons "AIP_TEST_VAR=hello" process-environment)))
+    (with-temp-buffer
+      (let ((buffer-file-name "/tmp/project/widget.py"))
+        (insert "F:@FILENAME@|B:@BASEFILENAME@|S:@BASEFILENAMELESSEXTENSION@|"
+                "E1:@ENV(AIP_TEST_VAR)@|E2:@ENV(AIP_UNSET_VAR_XYZ)@|"
+                "A:@@|N:@NIL@|M:user@example.com|@DOT@end")
+        (aip/expand-expandos)
+        (should (equal (buffer-string)
+                       (concat "F:/tmp/project/widget.py|B:widget.py|S:widget|"
+                               "E1:hello|E2:AIP_UNSET_VAR_XYZ|"
+                               "A:@|N:|M:user@example.com|end")))
+        (should (looking-at "end"))))))
+
+(ert-deftest dc-test/aip-expand-expandos-edge-cases ()
+  "Handles nil buffer-file-name, non-string/empty @LISP@, case-fold, and empty alist."
+  (with-temp-buffer
+    (let ((buffer-file-name nil)
+          (case-fold-search t))
+      (insert "F:@FILENAME@|B:@BASEFILENAME@|S:@BASEFILENAMELESSEXTENSION@|"
+              "L1:@LISP(\"ok\")@|L2:@LISP(nil)@|L3:@LISP((+ 1 2))@|L4:@LISP()@|"
+              "C:@date@")
+      (aip/expand-expandos)
+      (should (equal (buffer-string) "F:|B:|S:|L1:ok|L2:|L3:3|L4:|C:@date@"))))
+  (let ((aip/expandos-alist nil))
+    (with-temp-buffer
+      (insert "hello @DATE@ world")
+      (aip/expand-expandos)
+      (should (equal (buffer-string) "hello @DATE@ world")))))
+
+(ert-deftest dc-test/aip-expand-insert-file ()
+  "Resolves @INSERT@ relative to `auto-insert-directory' and reports missing files."
+  (let ((tmp (make-temp-file "dc-test-aip-insert-" t)))
+    (unwind-protect
+        (let ((auto-insert-directory tmp)
+              (default-directory temporary-file-directory))
+          (with-temp-file (file-name-concat tmp "Header.txt")
+            (insert "Escaped: @@"))
+          (with-temp-buffer
+            (insert "@INSERT(Header.txt)@|@INSERTFILE(NoSuchFile.txt)@")
+            (aip/expand-expandos)
+            (should (equal (buffer-string)
+                           "Escaped: @|The file 'NoSuchFile.txt' is not readable"))))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/aip-configure-templates ()
+  "Discovers Template.<ext>, skips multi-dot/other files, and honors precedence."
+  (let ((tmp (make-temp-file "dc-test-aip-cfg-" t)))
+    (unwind-protect
+        (progn
+          (with-temp-file (file-name-concat tmp "Template.py") (insert ""))
+          (with-temp-file (file-name-concat tmp "Template.js") (insert ""))
+          (with-temp-file (file-name-concat tmp "Template.old.htm") (insert ""))
+          (with-temp-file (file-name-concat tmp "Copyright.txt") (insert ""))
+          (let ((auto-insert-directory tmp)
+                (auto-insert-alist nil)
+                (aip/--extra-alist nil))
+            (aip/configure-templates '(("\\.py\\'" . "Custom.py")
+                                       ("[Mm]akefile\\'" . "Template.makefile")))
+            (should (equal (assoc "\\.py\\'" auto-insert-alist)
+                           '("\\.py\\'" . ["Custom.py" aip/expand-expandos])))
+            (should (equal (assoc "\\.js\\'" auto-insert-alist)
+                           '("\\.js\\'" . ["Template.js" aip/expand-expandos])))
+            (should (equal (assoc "[Mm]akefile\\'" auto-insert-alist)
+                           '("[Mm]akefile\\'" . ["Template.makefile" aip/expand-expandos])))
+            (should-not (assoc "\\.old\\.htm\\'" auto-insert-alist))
+            (should (= (length auto-insert-alist) 3))
+            ;; explicit-only skips directory scan
+            (aip/configure-templates '(("\\.py\\'" . "Custom.py")) t)
+            (should (equal auto-insert-alist
+                           '(("\\.py\\'" . ["Custom.py" aip/expand-expandos]))))))
+      (delete-directory tmp t))))
 
 (provide 'tests-for-local-elisp)
 

@@ -2507,8 +2507,8 @@ more information."
   (setq auto-insert-directory "~/elisp/auto-insert-content")
 
   (aip/configure-templates
-   '(("\\.cmd\\'"   . "Template.bat")
-     ("makefile\\'" . "Template.makefile"))))
+   '(("\\.cmd\\'"     . "Template.bat")
+     ("[Mm]akefile\\'" . "Template.makefile"))))
 
 ;; xenodium's winpulse for pulsed visual indication of the active window
 (use-package winpulse
