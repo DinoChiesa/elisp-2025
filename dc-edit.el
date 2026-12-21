@@ -7,27 +7,32 @@
 
 ;;; Commentary:
 ;;
-;; General text, code, buffer, and editing utilities.
+;; General text, code, buffer, and editing utilities:
+;; - Filename insertion and in-place replacement (`dc-edit/insert-filename',
+;;   `dc-edit/replace-filename', `dc-edit/replace-filename-no-extension').
+;; - Linefeed normalization, indentation, untabify, and buffer revert.
+;; - Base64 file encoding, UUID generation/replacement, URL encode/decode,
+;;   and rectangular column summing.
+;; - Paired-quote / bracket typeover helpers.
+;; - Word casing (`camelCase' <-> `snake_case') and word/line sorting.
+;; - External buffer formatters (`shfmt', `nclfmt', `gclfmt').
+;; - Random string generation and comment-header metadata extraction.
 ;;
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 's)
 (require 'sort)
 (require 'url-util)
 
 ;;; Filename insertion and replacement
 
-(defconst dc-edit--short-filename-regex "[A-Za-z]\\S+\\.[-A-Za-z0-9_]+"
+(defconst dc-edit--short-filename-regex "[A-Za-z][-A-Za-z0-9_.]*\\.[-A-Za-z0-9_]+"
   "Regexp for finding a filename.")
 
-(defconst dc-edit--short-filename-no-extension-regex "[A-Za-z][-A-Za-z0-9_-]+"
+(defconst dc-edit--short-filename-no-extension-regex "[A-Za-z][-A-Za-z0-9_]*"
   "Regexp for finding a filename without an extension.")
-
-(defconst dc-edit--filename-edge-regex "[ \\!\\?\\\"\\.'#$%&*+/;<=>@^`|~]"
-  "Regexp for finding the edge of a filename.")
 
 (defun dc-edit/fixup-linefeeds ()
   "Replace DOS CR-LF (\\xd\\xa) with Unix LF (\\xa)."
@@ -67,21 +72,34 @@ the kill ring instead of inserting. Also works in Dired buffers."
           (insert fname)
         (message "%s" fname)))))
 
-(defun dc-edit--maybe-delete-file-name-looking-forward (no-extension)
-  "If point is on a filename, delete it."
-  (let ((found
-         (if no-extension
-             (looking-at dc-edit--short-filename-no-extension-regex)
-           (looking-at dc-edit--short-filename-regex))))
+(defun dc-edit--maybe-delete-filename-under-point (no-extension)
+  "Delete a filename spanning point on the current line and return it.
+When NO-EXTENSION is non-nil, match a filename without an extension.
+Moves point to the start of the deleted match, or leaves point
+unchanged and returns nil if no match spans point."
+  (let ((orig-point (point))
+        (line-beg (line-beginning-position))
+        (line-end (line-end-position))
+        (regex (if no-extension
+                   dc-edit--short-filename-no-extension-regex
+                 dc-edit--short-filename-regex))
+        (found nil))
+    (save-excursion
+      (save-match-data
+        (goto-char line-beg)
+        (while (and (not found) (re-search-forward regex line-end t))
+          (let ((beg (match-beginning 0))
+                (end (match-end 0)))
+            (when (<= beg orig-point end)
+              (setq found (list beg end (buffer-substring-no-properties beg end))))))))
     (when found
-      (setq found (buffer-substring-no-properties (match-beginning 0) (match-end 0)))
-      (delete-region (match-beginning 0) (match-end 0)))
-    found))
+      (delete-region (nth 0 found) (nth 1 found))
+      (goto-char (nth 0 found))
+      (nth 2 found))))
 
 (defun dc-edit/replace-filename (&optional arg)
-  "Insert the name of the file behind the buffer at point, replacing existing
-filename.
-Optional prefix ARG replaces base filename with no extension."
+  "Replace the filename at point with the buffer's filename.
+With prefix ARG, insert the base filename without its extension."
   (interactive "P")
   (if-let* ((buf-file (buffer-file-name)))
       (let* ((no-extension arg)
@@ -90,9 +108,7 @@ Optional prefix ARG replaces base filename with no extension."
                         (file-name-sans-extension full-fname)
                       full-fname)))
         (kill-new fname)
-        (and (re-search-backward dc-edit--filename-edge-regex (line-beginning-position) t)
-             (progn (forward-char)
-                    (dc-edit--maybe-delete-file-name-looking-forward no-extension)))
+        (dc-edit--maybe-delete-filename-under-point no-extension)
         (insert fname))
     (message "Buffer is not visiting a file")))
 
@@ -159,32 +175,26 @@ Optional prefix ARG replaces base filename with no extension."
 (defconst dc-edit-uuid-regex "[a-fA-F0-9]\\{8\\}-[a-fA-F0-9]\\{4\\}-[a-fA-F0-9]\\{4\\}-[a-fA-F0-9]\\{4\\}-[a-fA-F0-9]\\{12\\}"
   "Regexp for UUID.")
 
-(defun dc-edit/maybe-delete-uuid-looking-forward ()
-  "If point is looking forward at a UUID, delete it and return t."
-  (interactive)
-  (save-match-data
-    (when (looking-at dc-edit-uuid-regex)
-      (delete-region (match-beginning 0) (match-end 0))
+(defun dc-edit--maybe-delete-uuid-under-point ()
+  "Delete a UUID spanning point on the current line and return t.
+Moves point to the start of the deleted UUID, or leaves point
+unchanged and returns nil if no UUID spans point."
+  (let ((orig-point (point))
+        (line-beg (line-beginning-position))
+        (line-end (line-end-position))
+        (found nil))
+    (save-excursion
+      (save-match-data
+        (goto-char line-beg)
+        (while (and (not found) (re-search-forward dc-edit-uuid-regex line-end t))
+          (let ((beg (match-beginning 0))
+                (end (match-end 0)))
+            (when (<= beg orig-point end)
+              (setq found (cons beg end)))))))
+    (when found
+      (delete-region (car found) (cdr found))
+      (goto-char (car found))
       t)))
-
-(defconst dc-edit--punctuation-regex "[\\!\\?\\\"\\.'#$%&*+/;<=>@^`|~]"
-  "Regexp for punctuation.")
-
-(defun dc-edit/maybe-delete-uuid-under-point ()
-  "If point is on a UUID string, delete it and return t."
-  (interactive)
-  (save-excursion
-    (save-match-data
-      (or (dc-edit/maybe-delete-uuid-looking-forward)
-          (and (re-search-backward dc-edit--punctuation-regex (line-beginning-position) t)
-               (progn (forward-char)
-                      (dc-edit/maybe-delete-uuid-looking-forward)))
-          (and (re-search-backward "[[:space:]]" (line-beginning-position) t)
-               (progn (forward-char)
-                      (dc-edit/maybe-delete-uuid-looking-forward)))
-          (progn
-            (beginning-of-line)
-            (dc-edit/maybe-delete-uuid-looking-forward))))))
 
 (defvar dc-edit-uuidgen-prog
   (if (eq system-type 'windows-nt)
@@ -201,7 +211,7 @@ Optional prefix ARG replaces base filename with no extension."
   (interactive)
   (let ((uuid (dc-edit/uuid-gen)))
     (kill-new uuid)
-    (dc-edit/maybe-delete-uuid-under-point)
+    (dc-edit--maybe-delete-uuid-under-point)
     (insert uuid)))
 
 ;; removed , not used?   2026-12-19
@@ -254,7 +264,7 @@ Optional prefix ARG replaces base filename with no extension."
     (with-temp-buffer
       (insert (string-join lines "\n"))
       (goto-char (point-min))
-      (while (re-search-forward "[0-9]*\\.?[0-9]+" nil t)
+      (while (re-search-forward "-?[0-9]*\\.?[0-9]+" nil t)
         (setq sum (+ sum (string-to-number (match-string 0))))))
     (kill-new (format "%f" sum))
     (message "Sum: %f" sum)))
@@ -267,15 +277,15 @@ Optional prefix ARG replaces base filename with no extension."
 ;;     (self-insert-command repeat)))
 
 (defun dc-edit/insert-paired-quotes (arg)
-  "Skip the char if typeover of matching ending quote; otherwise insert pair."
+  "Skip over a matching closing quote, or insert ARG paired quotes."
   (interactive "*p")
   (let ((char last-command-event))
     (if (and (or (eq char ?\") (eq char ?\'))
              (eq char (following-char)))
         (forward-char)
-      (self-insert-command (prefix-numeric-value arg))
-      (self-insert-command (prefix-numeric-value arg))
-      (forward-char -1))))
+      (self-insert-command arg)
+      (self-insert-command arg)
+      (forward-char (- arg)))))
 
 (defvar dc-edit-skeleton-pair-alist
   '((?\) . ?\()
@@ -285,13 +295,13 @@ Optional prefix ARG replaces base filename with no extension."
   "Alist of close/open brackets for typeover handling.")
 
 (defun dc-edit/skeleton-pair-end (arg)
-  "Skip the char if it is an ending bracket, otherwise insert it."
+  "Skip over a matching closing bracket, or insert it ARG times."
   (interactive "*p")
   (let ((char last-command-event))
     (if (and (assq char dc-edit-skeleton-pair-alist)
              (eq char (following-char)))
         (forward-char)
-      (self-insert-command (prefix-numeric-value arg)))))
+      (self-insert-command arg))))
 
 ;; removed , not used?   2026-12-19
 ;; (defun dc-edit/escape-braces-in-regex (str)
@@ -348,10 +358,11 @@ With prefix argument CASE-INSENSITIVE (C-u), sort is case-insensitive."
     (insert new-string)))
 
 (defun dc-edit/indent-line-to-current-column ()
-  "Indent the current line so its first non-whitespace character begins at
-point's column."
+  "Indent the current line to point's column."
   (interactive)
   (indent-line-to (current-column)))
+
+;;; External Formatters
 
 (defun dc-edit/shell-command-on-buffer (command)
   "Run COMMAND on entire buffer, replacing buffer contents."
@@ -367,8 +378,10 @@ point's column."
 (defun dc-edit/shfmt-buffer ()
   "Run shfmt on current buffer."
   (interactive)
-  (let ((shfmt-cmd (expand-file-name "~/go/bin/shfmt")))
-    (if (file-exists-p shfmt-cmd)
+  (let ((shfmt-cmd (or (executable-find "shfmt")
+                       (let ((fallback (expand-file-name "~/go/bin/shfmt")))
+                         (and (file-exists-p fallback) fallback)))))
+    (if shfmt-cmd
         (let ((args `("-ln"
                       ,(cl-case (bound-and-true-p sh-shell)
                          (sh "posix")
@@ -380,7 +393,7 @@ point's column."
                           (list "--filename" fname))
                       "-")))
           (apply #'dc-edit--format-buffer-with-command shfmt-cmd args))
-      (message "Cannot find shfmt at %s" shfmt-cmd))))
+      (message "Cannot find shfmt"))))
 
 (defun dc-edit--format-buffer-with-command (program &rest args)
   "Filter the current buffer through PROGRAM with ARGS, replacing on exit 0."
@@ -409,22 +422,24 @@ point's column."
   "Run nclfmt on the current buffer."
   (interactive)
   (if-let* ((fname (buffer-file-name))
-            (_ (or (s-ends-with? ".ncl" fname)
-                   (s-ends-with? ".blueprint" fname))))
+            (_ (or (string-suffix-p ".ncl" fname)
+                   (string-suffix-p ".blueprint" fname))))
       (if-let* ((nclfmt-cmd (executable-find "nclfmt")))
           (dc-edit--format-buffer-with-command nclfmt-cmd "-")
         (message "Cannot find nclfmt"))
-    (message "Not a .ncl file")))
+    (message "Not a .ncl or .blueprint file")))
 
 (defun dc-edit/gclfmt-buffer ()
   "Run gclfmt on the current buffer."
   (interactive)
   (if-let* ((fname (buffer-file-name))
-            (_ (s-ends-with? ".pp" fname)))
+            (_ (string-suffix-p ".pp" fname)))
       (if-let* ((gclfmt-cmd (executable-find "gclfmt")))
           (dc-edit--format-buffer-with-command gclfmt-cmd "--input_filename" fname)
         (message "Cannot find gclfmt"))
     (message "Not a .pp file")))
+
+;;; Miscellaneous
 
 (defun dc-edit/generate-random-string (len)
   "Return a random string of length LEN."

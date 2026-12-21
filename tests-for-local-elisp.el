@@ -192,13 +192,73 @@
     (should (equal (buffer-string) "apple banana Cherry"))))
 
 (ert-deftest dc-test/edit-sum-column ()
-  "Sums numbers in a rectangular region without switching current buffer."
+  "Sums positive and negative numbers in a rectangular region without switching buffer."
   (with-temp-buffer
     (let ((orig-buf (current-buffer)))
-      (insert "a 10.50 x\nb 20.25 y\nc  4.25 z\n")
-      (dc-edit/sum-column 3 28)
+      (insert "a  10.50 x\nb  20.25 y\nc  -5.75 z\n")
+      (dc-edit/sum-column 3 31)
       (should (eq (current-buffer) orig-buf))
-      (should (equal (car kill-ring) (format "%f" 35.0))))))
+      (should (equal (car kill-ring) (format "%f" 25.0))))))
+
+(ert-deftest dc-test/edit-replace-filename ()
+  "Replaces filenames at BOL, mid-line in quotes, 1-char basenames, and without displacing point."
+  (let ((kill-ring nil))
+    ;; At BOL
+    (with-temp-buffer
+      (let ((buffer-file-name "/tmp/NewWidget.java"))
+        (insert "OldWidget.java // header")
+        (goto-char (point-min))
+        (dc-edit/replace-filename)
+        (should (equal (buffer-string) "NewWidget.java // header"))))
+    ;; Mid-line inside quotes (must not gobble include(")
+    (with-temp-buffer
+      (let ((buffer-file-name "/tmp/new.h"))
+        (insert "include(\"old.h\")")
+        (search-backward "old")
+        (dc-edit/replace-filename)
+        (should (equal (buffer-string) "include(\"new.h\")"))))
+    ;; 1-char basename
+    (with-temp-buffer
+      (let ((buffer-file-name "/tmp/main.c"))
+        (insert "a.c")
+        (goto-char (point-min))
+        (dc-edit/replace-filename)
+        (should (equal (buffer-string) "main.c"))))
+    ;; No filename under point: insert at point without jumping back
+    (with-temp-buffer
+      (let ((buffer-file-name "/tmp/app.el"))
+        (insert "foo 123 ")
+        (goto-char (point-max))
+        (dc-edit/replace-filename)
+        (should (equal (buffer-string) "foo 123 app.el"))))
+    ;; Without extension
+    (with-temp-buffer
+      (let ((buffer-file-name "/tmp/NewClass.java"))
+        (insert "public class OldClass {")
+        (search-backward "OldClass")
+        (dc-edit/replace-filename-no-extension)
+        (should (equal (buffer-string) "public class NewClass {"))))))
+
+(ert-deftest dc-test/edit-insert-uuid ()
+  "Replaces UUID inside braces and preserves unrelated UUID earlier on the same line."
+  (let ((kill-ring nil)
+        (new-uuid "11111111-2222-3333-4444-555555555555")
+        (old-uuid "550e8400-e29b-41d4-a716-446655440000"))
+    (cl-letf (((symbol-function 'dc-edit/uuid-gen) (lambda () new-uuid)))
+      ;; Inside braces (e.g. .csproj / .wixproj)
+      (with-temp-buffer
+        (insert (format "<ProjectGuid>{%s}</ProjectGuid>" old-uuid))
+        (search-backward "e29b")
+        (dc-edit/insert-uuid)
+        (should (equal (buffer-string)
+                       (format "<ProjectGuid>{%s}</ProjectGuid>" new-uuid))))
+      ;; Unrelated UUID at BOL is preserved when point is at EOL
+      (with-temp-buffer
+        (insert (format "%s some text " old-uuid))
+        (goto-char (point-max))
+        (dc-edit/insert-uuid)
+        (should (equal (buffer-string)
+                       (format "%s some text %s" old-uuid new-uuid)))))))
 
 (ert-deftest dc-test/edit-base64-encode-file ()
   "Encodes file contents using built-in base64."
