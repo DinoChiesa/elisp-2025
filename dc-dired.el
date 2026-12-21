@@ -10,9 +10,17 @@
 
 ;;; Commentary:
 
-;; This module extends the basic dired to do sorting on extension and
-;; size, in addition to name and timestamp. Use the s key to cycle through
-;; sort modes.
+;; Extensions and fixups for `dired-mode':
+;; - Sort cycling across mtime, ctime, size, extension, and name (`dc-dired/sort-cycle').
+;; - Large file-size formatting (`ls-lisp-format-file-size').
+;; - Two-window Dired copy and move (`dc-dired/copy-file-to-dir-in-other-window',
+;;   `dc-dired/move-file-to-dir-in-other-window').
+;; - Auto-revert on switching to local Dired buffers.
+;; - File helpers: `dc-dired/do-find', `dc-dired/copy-filename',
+;;   `dc-dired/kill-new-file-contents', and Windows Junction/SymbolicLink
+;;   support in `dc-dired/do-symlink'.
+;; - Out-of-band SCP between local and remote TRAMP/Cloudtop Dired buffers
+;;   (`dc-dired/scp-other-side').
 
 ;; To use it, place something like this in your .emacs file:
 ;;
@@ -23,35 +31,35 @@
 ;;   ;; eliminate the gid in dired when using ls-lisp (eg, on windows)
 ;;   (setq ls-lisp-verbosity '(links uid)))
 
+;;; Code:
 
 (require 'autorevert)
 (require 'cl-lib)
 (require 'dired)
 (require 'dired-aux)
 (require 'ls-lisp)
-(require 's)
+(require 'seq)
+(require 'subr-x)
+
+;;; Sorting
 
 
 (defvar dc-dired-time-format-switch "--time-style=long-iso"
   "Switch to use for time format. Always prefixed after rotating the sort switches.")
 
 (defun dc-dired--available-switches ()
+  "Return the list of one-character `ls' sort switches supported on this OS."
   ;; On MacOS, the builtin ls program does not do the -X option. (lame)
   ;; The MacPorts or brew versions of GNU ls does. If it exists, use it.
   ;; the -X is used by dired-fixups for sorting by extension.
   (cond
    ((eq system-type 'darwin)
-    (let ((candidate-dirs (list "/opt/local/bin" "/usr/local/opt/coreutils/bin"))
-          (switches-to-use '("t" "U" "S" "")))
-      (while candidate-dirs
-        (let ((candidate (concat (file-name-as-directory (car candidate-dirs)) "gls")))
-          (if (file-exists-p candidate)
-
-              (setq ls-lisp-use-insert-directory-program t ;; unsure I need this
-                    switches-to-use '("t" "U" "S" "X" "")
-                    insert-directory-program candidate)))
-        (setq candidate-dirs (cdr candidate-dirs)))
-      switches-to-use))
+    (if (and ls-lisp-use-insert-directory-program
+             (stringp insert-directory-program)
+             (string-suffix-p "gls" insert-directory-program)
+             (file-executable-p insert-directory-program))
+        '("t" "U" "S" "X" "")
+      '("t" "U" "S" "")))
    ((eq system-type 'gnu/linux)
     '("t" "U" "S" "X" ""))
    (t
@@ -68,17 +76,16 @@ to sort by:
   default = name")
 
 (defun ls-lisp-format-file-size (f-size human-readable)
-  "This is a redefinition of the function from `dired.el'. This
-fixes the formatting of file sizes in dired mode, to support very
-large files. Without this change, dired supports 8 digits max,
-which is up to 10gb.  Some files are larger than that.
-"
+  "Format F-SIZE for `ls-lisp', optionally HUMAN-READABLE.
+Redefines the function from `ls-lisp.el' to support very large files
+(>10GB, where the default 8-digit column overflows)."
   (if (or (not human-readable) (< f-size 1024))
       (format (if (floatp f-size) " %11.0f" " %11d") f-size)
     (cl-do ((f-size (/ f-size 1024.0) (/ f-size 1024.0))
             ;; kilo, mega, giga, tera, peta, exa
             (post-fixes (list "k" "M" "G" "T" "P" "E") (cdr post-fixes)))
-        ((< f-size 1024) (format " %10.0f%s" f-size (car post-fixes))))))
+        ((or (< f-size 1024) (null (cdr post-fixes)))
+         (format " %10.0f%s" f-size (car post-fixes))))))
 
 
 (defun dc-dired--next-sorting-switch (old)
@@ -89,18 +96,12 @@ which is up to 10gb.  Some files are larger than that.
         "t")))
 
 (defun dc-dired/sort-cycle (&optional arg)
-  "This is intended as a replacement for, or alternative to,
-the `dired-sort-toggle' fn from dired.el. Normally, dired sorts on
-either name or time, and you can swap between those two (eg, toggle)
-with the s key. This function allows sorting on name, size, mod time,
-create time, and (maybe) extension. Cycling works the same, with the s
-key. So it's no longer toggling, but rotating.
+  "Cycle Dired sort order across mtime, ctime, size, extension, and name.
+Replacement for `dired-sort-toggle' bound to `s'.
 
-With optional ARG, do not cycle. Instead just use that arg as the
-new switch. It should be one of [tUXS] . X is only legal on a
-platform with gls. Invoking with an optional arg can be useful
-when called from a dired-mode hook fn, to set the default /
-initial sort."
+With optional ARG, set that switch directly instead of cycling.
+ARG should be one of `dc-dired-sort-switches-to-cycle' (e.g. \"t\",
+\"U\", \"S\", \"X\", or \"\"); an unrecognized ARG sorts by name."
   (interactive)
   (setq dired-actual-switches
         (let (case-fold-search)
@@ -118,10 +119,12 @@ initial sort."
             ;; Strip off the time-format switch. The logic in this module
             ;; currently forces it to always be suffixed to any dired switches.
             (let ((switches-without-time-format
-                   (s-trim
-                    (if (not (s-blank? dc-dired-time-format-switch))
-                        (s-chop-prefix dc-dired-time-format-switch
-                                       (s-chop-suffix dc-dired-time-format-switch dired-actual-switches))
+                   (string-trim
+                    (if (not (string-blank-p (or dc-dired-time-format-switch "")))
+                        (string-remove-prefix
+                         dc-dired-time-format-switch
+                         (string-remove-suffix dc-dired-time-format-switch
+                                               dired-actual-switches))
                       dired-actual-switches))))
 
               ;; The following will rotate the sorting switches, and then re-apply the time
@@ -151,17 +154,17 @@ initial sort."
                ;; the options to ls are collapsed, no intervening spaces
                (t
                 (let* ((switches-regex
-                        (concat "[" (mapconcat 'identity dc-dired-sort-switches-to-cycle "") "]"))
+                        (concat "[" (mapconcat #'identity dc-dired-sort-switches-to-cycle "") "]"))
                        (old-sorting-switch
                         (if (string-match switches-regex switches-without-time-format)
                             (substring switches-without-time-format (match-beginning 0) (match-end 0))
-                          "ZZ")))
+                          "")))
                   (dc-dired--generate-new-sorting-switch-string
                    (dc-dired--next-sorting-switch old-sorting-switch)
                    switches-without-time-format)))))))))
 
   (dc-dired--sort-set-modeline dired-actual-switches)
-  (if (not (s-blank? dc-dired-time-format-switch))
+  (if (not (string-blank-p (or dc-dired-time-format-switch "")))
       (setq dired-actual-switches
             ;; 20260228-1401 - On windows anyway (maybe because of ls-lisp?) if
             ;; the time-format switch appears before the other "-la?" switches,
@@ -174,21 +177,22 @@ initial sort."
 
 
 (defun dc-dired--generate-new-sorting-switch-string (new &optional old)
+  "Build a collapsed `-la' switch string using NEW sort switch.
+Preserves any extra non-sorting flags from OLD."
   (concat
    "-la"
    ;; strip -la and any other sorting switches
    (replace-regexp-in-string
-    (concat "[-la" (mapconcat 'identity dc-dired-sort-switches-to-cycle "") "]")
+    (concat "[-la" (mapconcat #'identity dc-dired-sort-switches-to-cycle "") "]")
     ""
     (or old ""))
    new))
 
 
 (defun dc-dired--sort-set-modeline (switches)
-  "This is cribbed from the dired-sort-set-modeline fn in `dired.el'.
-This one supports the new search modes defined in the new
-`dc-dired/sort-cycle'.
-"
+  "Update `mode-name' in Dired to reflect the active sort in SWITCHES.
+Cribbed from `dired-sort-set-modeline' in `dired.el' to support the
+sort modes defined in `dc-dired/sort-cycle'."
   ;; Set modeline display according to dired-actual-switches.
   ;; Modeline display of "by name" or "by date" guarantees the user a
   ;; match with the corresponding regexps.  Non-matching switches are
@@ -210,29 +214,30 @@ This one supports the new search modes defined in the new
                    (concat "Dired " dired-actual-switches)))))
     (force-mode-line-update)))
 
+;;; Two-Window Copy & Move
 
 ;; nifty utility function
 (defun dc-dired/do-find (&optional arg)
-  "Visit each of the marked files, or the file under the point, or when
-prefix arg, the next N files "
+  "Visit marked files, the file at point, or the next ARG files."
   (interactive "P")
   (let* ((fn-list
           (dired-get-marked-files nil arg)))
-    (mapc 'find-file fn-list)))
+    (mapc #'find-file fn-list)))
 
 (defun dc-dired--mode-for-buffer (&optional buffer-or-string)
-  "Returns the major mode associated with a buffer."
+  "Return the major mode associated with BUFFER-OR-STRING (or current buffer)."
   (with-current-buffer (or buffer-or-string (current-buffer))
     major-mode))
 
 (defun dc-dired--other-visible-dired-buffers ()
-  "Return a list of other visible `dired-mode' buffers in the current frame."
-  (delq nil (mapcar (lambda (w)
-                      (let ((b (window-buffer w)))
-                        (and (not (eq b (current-buffer)))
-                             (eq (dc-dired--mode-for-buffer b) 'dired-mode)
-                             b)))
-                    (window-list))))
+  "Return a deduplicated list of other visible `dired-mode' buffers in this frame."
+  (seq-uniq
+   (delq nil (mapcar (lambda (w)
+                       (let ((b (window-buffer w)))
+                         (and (not (eq b (current-buffer)))
+                              (eq (dc-dired--mode-for-buffer b) 'dired-mode)
+                              b)))
+                     (window-list)))))
 
 (defun dc-dired--other-window-dired-dir (&optional predicate)
   "Return the other visible Dired window's directory, if unique.
@@ -266,6 +271,8 @@ This works with files or directories."
                     (expand-file-name
                      (with-current-buffer (car other-visible-dired-buffers)
                        default-directory)))))
+      (when (file-equal-p default-directory dst-dir)
+        (user-error "Source and destination Dired directories are the same"))
       (mapc (lambda (f)
               (let ((fn (if (file-directory-p f) (cadr fns) (car fns))))
                 (funcall fn f dst-dir 1)))
@@ -276,30 +283,26 @@ This works with files or directories."
 
 
 (defun dc-dired/move-file-to-dir-in-other-window (&optional arg)
-  "If there are two or more windows, and the current one is in
-dired-mode, and one of the others is also dired-mode, then move
-the file under cursor, the marked files, or the next ARG files to the
-directory shown in the other dired window."
+  "Move marked files (or next ARG files) to the other visible Dired window."
   (interactive "P")
   (dc-dired--copy-or-move-other-window 'MOVE arg))
 
 (defun dc-dired/copy-file-to-dir-in-other-window (&optional arg)
-  "If there are two or more windows, and the current one is in
-dired-mode, and one of the others is also dired-mode, then copy
-the file under cursor, the marked files, or the next ARG files to the
-directory shown in the other dired window."
+  "Copy marked files (or next ARG files) to the other visible Dired window."
   (interactive "P")
   (dc-dired--copy-or-move-other-window 'COPY arg))
 
+;;; Auto-Revert & Shell
 
 ;; 20260704-1538: Use built-in auto-revert-mode on visible buffers,
 ;; and refresh immediately when switching back to a Dired buffer.
 (setq auto-revert-buffer-list-filter #'get-buffer-window)
 
 (defun dc-dired--autorevert-on-switch ()
-  "Immediately run `auto-revert-handler' when switching to a Dired buffer."
+  "Immediately run `auto-revert-handler' when switching to a local Dired buffer."
   (when (and (eq major-mode 'dired-mode)
-             (bound-and-true-p auto-revert-mode))
+             (bound-and-true-p auto-revert-mode)
+             (not (file-remote-p default-directory)))
     (auto-revert-handler)))
 
 (add-hook 'buffer-list-update-hook #'dc-dired--autorevert-on-switch)
@@ -308,9 +311,9 @@ directory shown in the other dired window."
 ;; function by this name was originally by dired-x, which I do not use, hence
 ;; this definition.
 (defun dired-guess-shell-command (_prompt files)
-  "invoked by `dired-read-shell-command' to read the shell command
-for a given file or set of files. This function makes an intelligent guess."
-  (if (eq (length files) 1)
+  "Guess and read a shell command for FILES in Dired.
+Invoked by `dired-read-shell-command'."
+  (if (= (length files) 1)
 
       (let* ((file (car files))
              (prompt (concat "! on " file " "))
@@ -324,17 +327,18 @@ for a given file or set of files. This function makes an intelligent guess."
         (read-shell-command prompt initial))
 
     (let ((prompt (concat "! on ["
-                          (mapconcat 'identity files " ")
+                          (mapconcat #'identity files " ")
                           "] ")))
 
       (read-shell-command prompt))))
 
+;;; File Operations
 
 (defun dc-dired/do-symlink (&optional arg)
   "Create a symlink or junction for marked files or file at point.
 On Windows, creates a Junction if target is a directory, or a
-SymbolicLink if target is a file using `pwsh` or `powershell`. On other
-OSes, calls `dired-do-symlink`."
+SymbolicLink if target is a file using `pwsh' or `powershell'.  On other
+OSes, calls `dired-do-symlink' with ARG."
   (interactive "P")
   (if (eq system-type 'windows-nt)
       (let* ((pwsh (or (executable-find "pwsh")
@@ -349,7 +353,7 @@ OSes, calls `dired-do-symlink`."
                  (prompt (format "Name for new %s pointing to %s: "
                                  (if file-is-dir "Junction" "SymbolicLink")
                                  (file-name-nondirectory file)))
-                 (link-path (read-file-name prompt target-dir default-link-path nil nil #'file-directory-p))
+                 (link-path (read-file-name prompt target-dir default-link-path))
                  (existing-file (replace-regexp-in-string "'" "''" (expand-file-name file) t t))
                  (abs-link (replace-regexp-in-string "'" "''" (expand-file-name link-path) t t))
                  (cmd (format
@@ -417,14 +421,14 @@ With prefix (C-u), copies the fully-qualified path."
             (message "No file on this line"))))))))
 
 (defun dc-dired/kill-new-file-contents (&optional arg)
-  "Copies the contents of the marked file into the kill-ring"
+  "Copy the contents of marked files (or next ARG files) into the kill ring."
   (interactive "P")
   (let ((filename-list (dired-get-marked-files nil arg)))
-    (mapc #'(lambda (f)
-              (with-temp-buffer
-                (insert-file-contents f)
-                (kill-new
-                 (buffer-substring-no-properties (point-min) (point-max)))))
+    (mapc (lambda (f)
+            (with-temp-buffer
+              (insert-file-contents f)
+              (kill-new
+               (buffer-substring-no-properties (point-min) (point-max)))))
           filename-list)))
 
 
@@ -447,6 +451,8 @@ typing M-n ."
 (setq dired-listing-switches (concat "-la " dc-dired-time-format-switch))
 ;; (setq dired-actual-switches "--time-style=long-iso -laS")
 
+
+;;; Remote SCP
 
 (defvar dc-dired-cloudtop-base "/scp:cloudtop:/usr/local/google/home/dchiesa/"
   "Base TRAMP path for Cloudtop. Uses the scp method so large files go out-of-band.")
@@ -538,7 +544,13 @@ The destination paths, transformed by FORMAT-PATH, go on the kill ring."
 
     ;; Copy to kill-ring and system clipboard
     (when copied-paths
-      (kill-new (string-join (nreverse copied-paths) "\n")))))
+      (kill-new (string-join (nreverse copied-paths) "\n"))
+      (when other-dired-dir
+        (dolist (buf (dc-dired--other-visible-dired-buffers))
+          (with-current-buffer buf
+            (when (equal (file-name-as-directory (expand-file-name default-directory))
+                         expanded-target)
+              (revert-buffer))))))))
 
 (defun dc-dired/scp-other-side ()
   "Copy the current file (or marked files) to the other side.

@@ -685,13 +685,27 @@
     (should (equal (dc-dired--next-sorting-switch "t") "U"))
     (should (equal (dc-dired--next-sorting-switch "S") ""))
     (should (equal (dc-dired--next-sorting-switch "") "t"))
-    (should (equal (dc-dired--generate-new-sorting-switch-string "S" "-lat") "-laS"))))
+    (should (equal (dc-dired--generate-new-sorting-switch-string "S" "-lat") "-laS"))
+    (should (equal (dc-dired--generate-new-sorting-switch-string "U" "-laht") "-lahU"))))
+
+(ert-deftest dc-test/dired-sort-set-modeline ()
+  "Sets mode-name accurately for all five sort modes."
+  (with-temp-buffer
+    (dired-mode)
+    (dolist (pair '(("-lat" . "Dired/mtime")
+                    ("-laU" . "Dired/ctime")
+                    ("-laX" . "Dired/ext")
+                    ("-laS" . "Dired/sz")
+                    ("-la"  . "Dired/name")))
+      (dc-dired--sort-set-modeline (car pair))
+      (should (equal mode-name (cdr pair))))))
 
 (ert-deftest dc-test/dired-format-file-size ()
-  "Formats small and multi-gigabyte file sizes cleanly."
+  "Formats small, multi-gigabyte, and huge file sizes cleanly."
   (should (equal (string-trim (ls-lisp-format-file-size 512 t)) "512"))
   (should (equal (string-trim (ls-lisp-format-file-size (* 20 1024 1024 1024.0) t)) "20G"))
-  (should (equal (string-trim (ls-lisp-format-file-size 123456789012.0 nil)) "123456789012")))
+  (should (equal (string-trim (ls-lisp-format-file-size 123456789012.0 nil)) "123456789012"))
+  (should (string-suffix-p "E" (string-trim (ls-lisp-format-file-size 1e24 t)))))
 
 ;;; auto-insert-plus tests
 
