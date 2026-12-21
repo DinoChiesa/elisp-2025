@@ -2454,6 +2454,20 @@ more information."
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; agent-shell - 20261126-1007
 ;;
+(defun dpc/agent-shell-scroll-to-bottom ()
+  "Keep the prompt at the bottom of the window when output finishes."
+  (when (shell-maker--should-auto-scroll-p)
+    (dolist (win (get-buffer-window-list (current-buffer) 'no-mini t))
+      (with-selected-window win
+        (recenter -1)))))
+
+(defun dpc/agent-shell-mode-hook-fn ()
+  "Buffer-local settings for `agent-shell-mode'."
+  (setq-local show-trailing-whitespace nil
+              scroll-conservatively 101)
+  (add-hook 'shell-maker-finish-output-hook
+            #'dpc/agent-shell-scroll-to-bottom nil t))
+
 (use-package agent-shell
   ;; agent-shell depends on shell-maker and acp, and will require them.
   :ensure t
@@ -2468,7 +2482,7 @@ more information."
          ("C-c m" . agent-shell-set-session-model)
          ("C-c M" . agent-shell-set-session-mode))
 
-  :hook (agent-shell-mode . (lambda () (setq-local show-trailing-whitespace nil)))
+  :hook (agent-shell-mode . dpc/agent-shell-mode-hook-fn)
   :config
   ;;(setq acp-logging-enabled t)
   (setq agent-shell-markdown-image-max-width 1.0
