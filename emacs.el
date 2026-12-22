@@ -45,12 +45,16 @@
 ;;(setq debug-on-error t)
 
 (defun dino-is-work-system ()
-  "returns non-nil if the system is a work system"
+  "Return non-nil if the system is a work system."
   (member (system-name) '("dpchiesa.c.googlers.com"
                           "dchiesa-mac.roam.internal"
                           "dchiesa35")))
 
-(when (and (dino-is-work-system) (not (eq system-type 'windows-nt)))
+(defun dino-is-glinux-workstation ()
+  "Return non-nil if running on a gLinux workstation with Google site-lisp."
+  (and (dino-is-work-system) (eq system-type 'gnu/linux)))
+
+(when (dino-is-glinux-workstation)
   (require 'google)
   ;; for jetski, later
   (add-to-list 'load-path
@@ -857,7 +861,7 @@ Attach this fn to the latter to ensure settings do not get stomped."
              dc-g3/g4d))
 
 (use-package jj
-  :when (dino-is-work-system))
+  :when (dino-is-glinux-workstation))
 
 (use-package flymake
   :ensure t)
@@ -1515,7 +1519,7 @@ then switch to the markdown output buffer."
 
 
 
-(when (dino-is-work-system)
+(when (dino-is-glinux-workstation)
   (global-set-key (kbd "C-c j") #'jetski-menu)
   (use-package jetski
     :defer t
@@ -2889,7 +2893,7 @@ more information."
 ;; Off work systems, fall back to MELPA's `protobuf-mode'.
 
 (use-package protobuffer
-  :when (dino-is-work-system)
+  :when (dino-is-glinux-workstation)
   :config
   (setq auto-mode-alist
         (append
@@ -2900,7 +2904,7 @@ more information."
   )
 
 (use-package protobuf-mode
-  :when (not (dino-is-work-system))
+  :when (not (dino-is-glinux-workstation))
   :ensure t
   :defer t
   :mode "\\.proto\\'"
