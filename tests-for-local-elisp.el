@@ -43,6 +43,7 @@
 (require 'csharp-ts-mode-navigation)
 (require 'dcjava)
 (require 'lorem)
+(require 'dino-netrc)
 
 ;;; dc-paths tests
 
@@ -1279,6 +1280,31 @@
         (lorem--word-pool nil)
         (lorem--sentence-length-range nil))
     (should-error (with-temp-buffer (lorem-ipsum)) :type 'user-error)))
+
+;;; dino-netrc tests
+
+(ert-deftest dc-test/netrc-parsing-and-auth ()
+  "Handles multiline, reversed tokens, substrings, quotes, first-match, and missing host."
+  (let ((tmp (make-temp-file "dc-test-netrc-" nil ".netrc")))
+    (unwind-protect
+        (progn
+          (with-temp-file tmp
+            (insert "# comment line\n"
+                    "machine my-login-host.example.com\n"
+                    "  password \"p@ss with spaces\"\n"
+                    "  login alice\n\n"
+                    "machine submachine.example.com login nondefault password s3cr3t\n"
+                    "machine my-login-host.example.com login second password ignored\n"))
+          (let ((dino-netrc-file tmp))
+            (should (equal (dino-netrc-find "my-login-host.example.com")
+                           '("my-login-host.example.com" "alice" "p@ss with spaces")))
+            (should (equal (dino-netrc-find "submachine.example.com")
+                           '("submachine.example.com" "nondefault" "s3cr3t")))
+            (should (equal (dino-netrc-basic-auth-header "submachine.example.com")
+                           (concat "Basic " (base64-encode-string "nondefault:s3cr3t" t))))
+            (should-error (dino-netrc-basic-auth-header "unknown.example.com")
+                          :type 'user-error)))
+      (when (file-exists-p tmp) (delete-file tmp)))))
 
 (provide 'tests-for-local-elisp)
 
