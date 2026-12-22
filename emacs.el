@@ -2487,8 +2487,6 @@ more information."
   ;; agent-shell depends on shell-maker and acp, and will require them.
   :ensure t
   :defer t
-  ;;:vc (:url "https://github.com/xenodium/agent-shell" :rev :newest)
-
   :bind (:map  global-map
          ("C-c g !" . agent-shell)
          ("C-c g p" . agent-shell-prompt-compose)
@@ -2509,9 +2507,9 @@ more information."
   ;; This makes it very slow on windows. undoing that returns it to normal.
   (define-key agent-shell-mode-map [remap yank] nil)
 
-  ;; To set up default model and api key. This is a little strange;
-  ;; there are two different variables, one for the model and one for
-  ;; the API key, but apparently this is the way it works.
+  ;; To set up default model and api key. There are two different variables,
+  ;; -default-config-options to set the model and -authentication for the API
+  ;; key.
   (if-let* ((default-model (dc-gemini/get-config-property "default-model")))
       (setq agent-shell-antigravity-default-config-options
             `(("model" . ,default-model)))
@@ -2526,25 +2524,31 @@ more information."
   )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; auto-insert - 20241206-0142
+;; inserts default contents into newly created files.
 ;;
 (use-package autoinsert
   :config
   (require 'auto-insert-plus)
   (auto-insert-mode 1);; global minor mode
   (setq auto-insert-query nil) ;; no prompt before auto-insertion
-  (setq auto-insert-directory "~/elisp/auto-insert-content")
+  (setq auto-insert-directory
+        (expand-file-name
+         "auto-insert-content/"
+         (file-name-directory (or load-file-name buffer-file-name "~/elisp/emacs.el"))))
 
   (aip/configure-templates
    '(("\\.cmd\\'"     . "Template.bat")
      ("[Mm]akefile\\'" . "Template.makefile"))))
 
-;; xenodium's winpulse for pulsed visual indication of the active window
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; for pulsed visual indication of the active window when switching
+;;
 (use-package winpulse
   :ensure t
   :defer 13
   :config
-  (setq winpulse-duration 0.92)
+  (setq winpulse-duration 0.92
+        winpulse-brightness 52)
   (winpulse-mode 1))
 
 
@@ -2581,9 +2585,7 @@ more information."
   :config
   (require 'dc-dired)
   ;; eliminate the gid in dired when using ls-lisp (eg, on windows)
-  (setq ls-lisp-verbosity '(links uid))
-  (when (require 'w32-browser nil 'noerror) ;; Windows only
-    (define-key dired-mode-map (kbd "W")  #'dired-w32-browser)))
+  (setq ls-lisp-verbosity '(links uid)))
 
 (use-package dired-narrow
   :ensure t
@@ -2616,8 +2618,7 @@ more information."
   (abbrev-mode 1)
   (auto-revert-mode 1)
   (display-line-numbers-mode)
-  (setq show-trailing-whitespace t)
-  )
+  (setq show-trailing-whitespace t))
 
 (add-hook 'prog-mode-hook 'dino-prog-mode-hook-fn)
 
@@ -2678,9 +2679,6 @@ more information."
     (message "dino-c-mode-common-hook-fn: done."))))
 
 (add-hook 'c-mode-common-hook 'dino-c-mode-common-hook-fn)
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
 
 
 
@@ -3084,71 +3082,6 @@ more information."
        ))))
 
 
-
-;; ;; hideshow stuff for csharp - should this be elsewhere?
-;; (defun csharp-hs-forward-sexp (&optional arg)
-;;
-;;   "I set hs-forward-sexp-func to this function.
-;;
-;;   I found this customization necessary to do the hide/show magic in C#
-;;   code, when dealing with region/endregion. This routine
-;;   goes forward one s-expression, whether it is defined by curly braces
-;;   or region/endregion. It handles nesting, too.
-;;
-;;   The forward-sexp method takes an arg which can be negative, which
-;;   indicates the move should be backward.  Therefore, to be fully
-;;   correct this function should also handle a negative arg. However,
-;;   the hideshow.el package never uses negative args to its
-;;   hs-forward-sexp-func, so it doesn't matter that this function does not
-;;   do negative numbers.
-;;
-;;   The arg can also be greater than 1, which means go forward
-;;   multiple times. This function doesn't handle that EITHER.  But
-;;   again, I haven't see that as a problem."
-;;
-;;   (let ((nestlevel 0)
-;;         (mark1 (point))
-;;         (done nil))
-;;
-;;     (if (and arg (< arg 0))
-;;         ;; a negative argument; we want to back up!
-;;         (message "negative arg (%d) is not supported..." arg)
-;;
-;;       ;; else, we have a positive argument, hence move forward.
-;;       ;; simple case is just move forward one brace
-;;       (if (looking-at "{")
-;;           (and
-;;            (forward-sexp arg)
-;;            )
-;;
-;;         ;; The more complex case is dealing with a "region/endregion" block.
-;;         ;;We have to deal with nested regions!
-;;         (and
-;;          (while (not done)
-;;            (re-search-forward "^[ \\t]*#[ \\t]*\\(region\\|endregion\\)\\b"
-;;                               (point-max) 'move)
-;;            (cond
-;;
-;;             ((eobp))                            ; do nothing if at end of buffer
-;;
-;;             ((and
-;;               (match-beginning 1)
-;;
-;;               ;; if the match is longer than 6 chars, we know it is "endregion"
-;;               (if (> (- (match-end 1) (match-beginning 1)) 6)
-;;                   (setq nestlevel (1- nestlevel))
-;;                 (setq nestlevel (1+ nestlevel))
-;;                 )
-;;               )))
-;;
-;;            (setq done (not (and (> nestlevel 0) (not (eobp)))))
-;;
-;;            ) ; while
-;;
-;;          (if (= nestlevel 0)
-;;              (goto-char (match-end 2))))))))
-
-
 ;; more for hideshow.el
 (with-eval-after-load 'hideshow
   (unless (assoc 'csharp-ts-mode hs-special-modes-alist)
@@ -3453,8 +3386,6 @@ more information."
 
     ))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3473,7 +3404,6 @@ Does not consider word syntax tables.
     (setq pt (point))
     (skip-chars-forward "_A-Za-z0-9")
     (set-mark pt)))
-
 
 (defun dino-php-mode-fn ()
   "Function to run when php-mode is initialized for a buffer."
@@ -3723,14 +3653,10 @@ Does not consider word syntax tables.
                sgml-skip-tag-forward
                nil))
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; elisp mode
-;;
-
 (defun dino-elisp-mode-fn ()
   (dolist (binding '(("RET"     . newline-and-indent)
                      ("C-c C-c" . comment-region)
@@ -3755,12 +3681,13 @@ Does not consider word syntax tables.
     (setq-local lisp-indent-function #'efi/lisp-indent-function))
   )
 
-
-;; add (emacs-lisp-mode . lisp-indent) to apheleia-mode-alist
 (add-hook 'emacs-lisp-mode-hook 'dino-elisp-mode-fn)
 
 ;; for the scratch buffer
 (add-hook 'lisp-interaction-mode-hook 'dino-elisp-mode-fn)
+
+
+
 
 ;; instantly display results of `eval-last-sexp' in an overlay.
 (use-package eros
@@ -3781,8 +3708,6 @@ Does not consider word syntax tables.
   :config
   (keymap-set ibuffer-mode-map "v" #'ibuffer-preview-mode))
 
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4029,8 +3954,6 @@ Does not consider word syntax tables.
 
   )
 
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4375,6 +4298,8 @@ counteracts that. "
 
 (defvar dc-smart-compile-comment-line-limit 64
   "Number of header lines to scan for `compile:' or `run:' comments.")
+
+(defvar smart-compile-build-root-directory)
 
 (defun dc-smart-compile--header-command (tag)
   "Return expanded command from a TAG: header comment, or nil."

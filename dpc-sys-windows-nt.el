@@ -176,6 +176,13 @@ there (and xargs, etc)."
          "/.emacs.d/elpa/gnupg"))
 
 
+(defvar dired-mode-map)
+(declare-function dired-w32-browser "w32-browser")
+
+(with-eval-after-load 'dired
+  (when (require 'w32-browser nil 'noerror)
+    (define-key dired-mode-map (kbd "W") #'dired-w32-browser)))
+
 (provide 'dpc-sys-windows-nt)
 
 ;;; dpc-sys-windows-nt.el ends here
