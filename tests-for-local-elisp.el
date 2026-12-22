@@ -732,6 +732,35 @@
                '((args . "/usr/bin/python prettierd/daemon.js"))))
   (should-not (dino/is-prettierd-process-p '((args . nil)))))
 
+(ert-deftest dc-test/prettierd-kill-pids ()
+  "Dry-run skips signaling; real run counts only successful signal-process calls."
+  (let (signaled messages)
+    (cl-letf (((symbol-function 'signal-process)
+               (lambda (pid _sig)
+                 (push pid signaled)
+                 (if (= pid 101) 0 -1)))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (push (apply #'format fmt args) messages))))
+      (dino/prettierd--kill-pids '(101 102) nil t nil)
+      (should-not signaled)
+      (should (equal (car messages) "Would have cleaned up 2 prettierd processes."))
+      (setq messages nil)
+      (dino/prettierd--kill-pids '(101 102) nil nil nil)
+      (should (equal (nreverse signaled) '(101 102)))
+      (should (equal (car messages) "Cleaned up 1 prettierd process.")))))
+
+(ert-deftest dc-test/prettierd-timer-lifecycle ()
+  "Start creates a timer idempotently; stop cancels and clears it."
+  (let ((dino/prettierd-cleanup-timer nil))
+    (unwind-protect
+        (let ((t1 (dino/prettierd-start-cleanup-timer)))
+          (should (timerp t1))
+          (should (eq (dino/prettierd-start-cleanup-timer) t1))
+          (dino/prettierd-stop-cleanup-timer)
+          (should-not dino/prettierd-cleanup-timer))
+      (dino/prettierd-stop-cleanup-timer))))
+
 ;;; dc-dired tests
 
 (ert-deftest dc-test/dired-to-scp-arg ()

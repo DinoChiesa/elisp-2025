@@ -453,6 +453,7 @@
                 (s-join "=" (apheleia-formatters-js-indent "--use-tabs" "--tab-width"))
                 file))
         (require 'dino-prettierd-cleanup)
+        (dino/prettierd-start-cleanup-timer)
         ))
 
   ;; 20251025-0909

@@ -63,7 +63,8 @@ Checks for `node' in the command and `prettierd' + `daemon.js' in
 the arguments."
   (let ((args (cdr (assoc 'args attrs))))
     (when (and args (not (string-empty-p (format "%s" args))))
-      (let* ((full-args-str (if (listp args)
+      (let* ((case-fold-search t)
+             (full-args-str (if (listp args)
                                 (mapconcat #'identity args " ")
                               (format "%s" args)))
              ;; Tight check: must be node and must be the prettierd daemon
@@ -73,18 +74,24 @@ the arguments."
         (and is-node is-prettierd)))))
 
 (defun dino/prettierd--kill-pids (pids any-parent dry-run interactive-p)
-  "Kill prettierd PIDS (or log if DRY-RUN) and report results."
+  "Kill prettierd PIDS (or log if DRY-RUN) and report results.
+ANY-PARENT controls the scope suffix in the summary message.
+INTERACTIVE-P controls whether a message is shown when nothing is killed."
   (let ((killed-count 0))
     (dolist (pid pids)
       (if dry-run
-          (message "[DRY-RUN] Would kill prettierd process: %d" pid)
+          (progn
+            (message "[DRY-RUN] Would kill prettierd process: %d" pid)
+            (setq killed-count (1+ killed-count)))
         (message "Killing prettierd process: %d" pid)
-        (signal-process pid 'sigkill)) ;; sigterm does not work
-      (setq killed-count (1+ killed-count)))
+        (if (zerop (signal-process pid 'sigkill)) ;; sigterm does not work
+            (setq killed-count (1+ killed-count))
+          (message "Failed to kill prettierd process: %d" pid))))
     (if (> killed-count 0)
-        (message "%s %d prettierd processes%s."
+        (message "%s %d prettierd %s%s."
                  (if dry-run "Would have cleaned up" "Cleaned up")
                  killed-count
+                 (if (= killed-count 1) "process" "processes")
                  (if any-parent " (system-wide)" ""))
       (when interactive-p
         (message "No prettierd processes found to kill.")))))
@@ -152,10 +159,23 @@ If DRY-RUN is non-nil (or called with a prefix arg), only log actions."
         (dino/prettierd--kill-pids
          (nreverse matching-pids) any-parent dry-run interactive-p)))))
 
-;;;###autoload
-(defvar dino/prettierd-cleanup-timer
-  (run-at-time "10 min" 600 #'dino/kill-prettierd-daemons)
+(defvar dino/prettierd-cleanup-timer nil
   "Timer that periodically cleans up prettierd daemon processes.")
+
+(defun dino/prettierd-start-cleanup-timer ()
+  "Start the periodic prettierd cleanup timer if not already running."
+  (interactive)
+  (unless (timerp dino/prettierd-cleanup-timer)
+    (setq dino/prettierd-cleanup-timer
+          (run-at-time "10 min" 600 #'dino/kill-prettierd-daemons)))
+  dino/prettierd-cleanup-timer)
+
+(defun dino/prettierd-stop-cleanup-timer ()
+  "Stop and clear the periodic prettierd cleanup timer."
+  (interactive)
+  (when (timerp dino/prettierd-cleanup-timer)
+    (cancel-timer dino/prettierd-cleanup-timer))
+  (setq dino/prettierd-cleanup-timer nil))
 
 (provide 'dino-prettierd-cleanup)
 
