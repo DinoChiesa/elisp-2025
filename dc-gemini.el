@@ -2,9 +2,7 @@
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Monday, 23 December 2024, 20:53
-;; Package-Requires: ((emacs "29.1") (s "1.12.0"))
-;; URL:
-;; X-URL:
+;; Package-Requires: ((emacs "29.1"))
 ;; Version: 2026.11.26
 ;; Keywords: gemini llm
 ;; License: New BSD
@@ -50,17 +48,18 @@
 ;; Copyright (c) 2024-2026, Google LLC
 ;;
 
+;;; Code:
+
 (require 'json)
 (require 'seq)
-(require 's)
 (require 'subr-x)
 (require 'dc-sane-sorting)
 
-;;; Code:
+;;; Configuration
 
 (defgroup dc-gemini nil
   "Provides a facility to invoke Gemini."
-  :group 'Editing)
+  :group 'editing)
 
 (defcustom dc-gemini-base-url "https://generativelanguage.googleapis.com/"
   "The base URL for the Gemini API."
@@ -71,7 +70,7 @@
   "The api key for connecting to generativelanguage.googleapis.com.
 
 Get one by visiting  https://aistudio.google.com/app/apikey"
-  :type 'string
+  :type '(choice (const :tag "None" nil) string)
   :group 'dc-gemini)
 
 (defcustom dc-gemini-properties-file "~/.config/google-gemini.properties"
@@ -109,6 +108,8 @@ re-reading.")
   dc-gemini-text '((t (:background "black" :foreground "MediumSeaGreen")))
   "For prompt composition text."  :group 'faces)
 
+;;; HTTP & API
+
 (defun dc-gemini--internal-get-gemini-key ()
   "reads the key; if none is set, prompts the user."
   (let ((gemini-apikey (or
@@ -141,25 +142,31 @@ or nil if no API key is configured."
         (text-mode))
       (with-temp-buffer
         (insert payload)
-        (call-process-region (point-min) (point-max)
-                             "curl" nil buf nil
-                             "-s"
-                             "-X" "POST"
-                             "-H" "content-type: application/json"
-                             "-H" (concat "X-Goog-API-Key:" gemini-apikey)
-                             "--data-binary" "@-"
-                             gem-url))
+        (let ((exit-code
+               (call-process-region (point-min) (point-max)
+                                    "curl" nil buf nil
+                                    "-sS"
+                                    "-X" "POST"
+                                    "-H" "content-type: application/json"
+                                    "-H" (concat "X-Goog-API-Key:" gemini-apikey)
+                                    "--data-binary" "@-"
+                                    gem-url)))
+          (unless (zerop exit-code)
+            (error "curl POST failed (exit %d): %s"
+                   exit-code
+                   (with-current-buffer buf (string-trim (buffer-string)))))))
       buf)))
 
 (defun dc-gemini--current-generative-model-p (response)
   "A predicate that looks at a model in RESPONSE and returns non-nil
 if the model is current and supports \"generateContent\"."
-  (when-let*
-      ((cur-model response)
-       (description (gethash "description" cur-model))
-       (supported-methods (gethash "supportedGenerationMethods" cur-model))
-       (is-current (not (string-match-p (rx (or "discontinued" "deprecated")) description))))
-    (seq-contains-p supported-methods "generateContent")))
+  (let ((case-fold-search t))
+    (when-let*
+        ((cur-model response)
+         (description (gethash "description" cur-model))
+         (supported-methods (gethash "supportedGenerationMethods" cur-model))
+         (is-current (not (string-match-p (rx (or "discontinued" "deprecated")) description))))
+      (seq-contains-p supported-methods "generateContent"))))
 
 (defun dc-gemini/get-generative-models (&optional predicate include-all)
   "Get the available Gemini models that satisfy the optional PREDICATE.
@@ -167,12 +174,16 @@ Unless INCLUDE-ALL is non-nil, only current models supporting
 `generateContent' are returned."
   (if-let* ((gemini-apikey (dc-gemini--internal-get-gemini-key)))
       (with-temp-buffer
-        (let ((gem-url (concat dc-gemini-base-url "v1beta/models")))
-          (call-process "curl" nil t t
-                        "-H" (concat "X-Goog-API-Key:" gemini-apikey)
-                        "-s"
-                        "-X" "GET"
-                        gem-url))
+        (let* ((gem-url (concat dc-gemini-base-url "v1beta/models"))
+               (exit-code
+                (call-process "curl" nil t t
+                              "-H" (concat "X-Goog-API-Key:" gemini-apikey)
+                              "-sS"
+                              "-X" "GET"
+                              gem-url)))
+          (unless (zerop exit-code)
+            (error "curl GET models failed (exit %d): %s"
+                   exit-code (string-trim (buffer-string)))))
         (let ((json-object-type 'hash-table)
               (json-array-type 'list)
               (json-key-type 'string))
@@ -185,6 +196,10 @@ Unless INCLUDE-ALL is non-nil, only current models supporting
                 (parsed-response
                  (json-read-from-string
                   (buffer-substring-no-properties (point-min) (point-max)))))
+            (when-let* ((err (gethash "error" parsed-response)))
+              (error "Gemini API Error: %s (Code: %s)"
+                     (gethash "message" err "Unknown error")
+                     (gethash "code" err "N/A")))
             (seq-filter pred (gethash "models" parsed-response)))))))
 
 (defun dc-gemini/list-models (&optional full-text)
@@ -207,12 +222,12 @@ do not filter by supportedGenerationMethods."
                 (dc-ss/alpha
                  (mapcar (lambda (model)
                            (let ((name (gethash "name" model)))
-                             (if (and (stringp name) (s-starts-with-p "models/" name))
+                             (if (and (stringp name) (string-prefix-p "models/" name))
                                  (substring name (length "models/"))
                                name)))
                          all-models))))
           (insert "Gemini Models that support generateContent:\n\n  ")
-          (insert (mapconcat 'identity modelnames "\n  "))
+          (insert (mapconcat #'identity modelnames "\n  "))
           (insert "\n"))))
     (pop-to-buffer buf)))
 
@@ -308,15 +323,23 @@ state of the region:
         (font-lock-ensure) ;; i think this is required?
         (pop-to-buffer (current-buffer))
 
-        (recursive-edit)
-        (unless abandoned
-          (s-trim
-           (s-join "\n"
-                   (seq-filter (lambda (line) (not (string-prefix-p "##" (s-trim line))))
-                               (split-string
-                                (buffer-substring-no-properties
-                                 (point-min)
-                                 (point-max)) "\n" t)))))))
+        (unwind-protect
+            (progn
+              (recursive-edit)
+              (when (and (not abandoned) (buffer-live-p buf))
+                (with-current-buffer buf
+                  (string-trim
+                   (string-join
+                    (seq-filter (lambda (line)
+                                  (not (string-prefix-p "##" (string-trim line))))
+                                (split-string
+                                 (buffer-substring-no-properties
+                                  (point-min)
+                                  (point-max))
+                                 "\n"))
+                    "\n")))))
+          (when (buffer-live-p buf)
+            (bury-buffer buf)))))
      (t
       (read-string "Ask Gemini: " initial-input)))))
 
@@ -331,29 +354,31 @@ state of the region:
       (unless buf
         (error "Cannot invoke Gemini: no API key is configured"))
       (with-current-buffer buf
-      (let* ((json-object-type 'hash-table)
-             (json-array-type 'list)
-             (json-key-type 'string)
-             (parsed-response
-              (json-read-from-string
-               (buffer-substring-no-properties (point-min) (point-max)))))
-        (cond
-         ((gethash "error" parsed-response)
-          (let ((error-obj (gethash "error" parsed-response)))
-            (error "Gemini API Error: %s (Code: %s)"
-                   (gethash "message" error-obj "Unknown error")
-                   (gethash "code" error-obj "N/A"))))
-         ((null (gethash "candidates" parsed-response))
-          (error "Gemini response missing 'candidates' field."))
-         (t
-          (if-let* ((candidates (gethash "candidates" parsed-response))
-                    (first-candidate (car candidates))
-                    (content (gethash "content" first-candidate))
-                    (parts (gethash "parts" content))
-                    (first-part (car parts))
-                    (text (gethash "text" first-part)))
-              text
-            (error "Could not extract text from Gemini response. Structure: %S" parsed-response)))))))))
+        (let* ((json-object-type 'hash-table)
+               (json-array-type 'list)
+               (json-key-type 'string)
+               (parsed-response
+                (json-read-from-string
+                 (buffer-substring-no-properties (point-min) (point-max)))))
+          (cond
+           ((gethash "error" parsed-response)
+            (let ((error-obj (gethash "error" parsed-response)))
+              (error "Gemini API Error: %s (Code: %s)"
+                     (gethash "message" error-obj "Unknown error")
+                     (gethash "code" error-obj "N/A"))))
+           ((null (gethash "candidates" parsed-response))
+            (error "Gemini response missing 'candidates' field."))
+           (t
+            (if-let* ((candidates (gethash "candidates" parsed-response))
+                      (first-candidate (car candidates))
+                      (content (gethash "content" first-candidate))
+                      (parts (gethash "parts" content))
+                      (first-part (car parts))
+                      (text (gethash "text" first-part)))
+                text
+              (error "Could not extract text from Gemini response. Structure: %S" parsed-response)))))))))
+
+;;; Interactive Commands
 
 ;;;###autoload
 (defun dc-gemini/ask-gemini ()
@@ -390,6 +415,8 @@ If the region is active, use region content as suggested prompt."
           (setq dc-gemini-selected-model selected-model)))))
 
 
+;;; Properties Cache
+
 ;;;###autoload
 (defun dc-gemini/get-gemini-api-key ()
   "Return the gemini api key that was previously set into `dc-gemini-api-key'.
@@ -399,7 +426,7 @@ If it has not been previously set, this function will try to read
   (if (not (and (boundp 'dc-gemini-api-key)
                 (stringp dc-gemini-api-key)))
       (if-let* ((apikey (dc-gemini--read-property-value-from-cache "apikey")))
-          (setq dc-gemini-api-key (s-trim apikey))))
+          (setq dc-gemini-api-key (string-trim apikey))))
   (or
    dc-gemini-api-key
    (error "No gemini api key is set yet")))
@@ -428,8 +455,8 @@ cache and re-reads if the file's modification time changes. Handles
                           (mapcar
                            (lambda (line)
                              (when (string-match "^\\([^:]+\\): *\\(.*\\)$" line)
-                               (cons (intern (downcase (s-trim (match-string 1 line))))
-                                     (s-trim (match-string 2 line)))))
+                               (cons (intern (downcase (string-trim (match-string 1 line))))
+                                     (string-trim (match-string 2 line)))))
                            (seq-filter (lambda (line)
                                          (and (> (length line) 0)
                                               (not (string-prefix-p "#" line))))
@@ -458,19 +485,18 @@ As an alternative to calling this fn, programs can directly set these variables.
   ;; is automatically parsed and cached if needed (first call, or file changed).
 
   (if-let* ((apikey (dc-gemini--read-property-value-from-cache "apikey")))
-      (setq dc-gemini-api-key (s-trim apikey))
+      (setq dc-gemini-api-key (string-trim apikey))
     (setq dc-gemini-api-key nil))
 
-  (if-let* ((model-name (dc-gemini--read-property-value-from-cache "default-model")))
-      (setq dc-gemini-selected-model (s-trim model-name))
-    (setq dc-gemini-selected-model nil)))
+  (when-let* ((model-name (dc-gemini--read-property-value-from-cache "default-model")))
+    (setq dc-gemini-selected-model (string-trim model-name))))
 
 (defun dc-gemini/get-config-property (propname)
   "Returns a property named PROPNAME extracted from the gemini properties
 file, `dc-gemini-properties-file'. If that file had not been previously
 read, this function reads the file and caches the result."
   (if-let* ((value (dc-gemini--read-property-value-from-cache propname)))
-      (let ((trimmed-value (s-trim value)))
+      (let ((trimmed-value (string-trim value)))
         (if (string= propname "apikey")
             (setq dc-gemini-api-key trimmed-value))
         trimmed-value)))

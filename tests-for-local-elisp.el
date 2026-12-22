@@ -375,9 +375,10 @@
     (puthash "supportedGenerationMethods" '("generateContent") old)
     (puthash "description" "Embedding model" embed)
     (puthash "supportedGenerationMethods" '("embedContent") embed)
-    (should (dc-gemini--current-generative-model-p good))
-    (should-not (dc-gemini--current-generative-model-p old))
-    (should-not (dc-gemini--current-generative-model-p embed))))
+    (let ((case-fold-search nil))
+      (should (dc-gemini--current-generative-model-p good))
+      (should-not (dc-gemini--current-generative-model-p old))
+      (should-not (dc-gemini--current-generative-model-p embed)))))
 
 ;;; dc-cloud tests
 
