@@ -1641,9 +1641,14 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(if (file-exists-p abbrev-file-name)
-    (quietly-read-abbrev-file))
-(setq save-abbrevs t)              ;; save abbrevs when files are saved
+(setq abbrev-file-name (expand-file-name "~/elisp/abbrev_defs"))
+(setq save-abbrevs 'silently)      ;; save abbrevs without prompting
+(when (file-exists-p abbrev-file-name)
+  (quietly-read-abbrev-file))
+;; Allow `;'-prefixed abbrevs like `;la' and `;ra' in addition to word abbrevs.
+;; Set here rather than in `abbrev_defs' because `write-abbrev-file' does not persist :regexp.
+(abbrev-table-put global-abbrev-table
+                  :regexp "\\(?:^\\|[^[:word:];]\\)\\(;?[[:word:]]+\\)")
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2603,52 +2608,6 @@ more information."
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Prog mode - general
-;;
-;; Q: why is this not just loaded from ~/.emacs.d/abbrev_defs ?
-;; Not sure. Maybe it is?
-
-(defun dino-define-global-abbrev-table ()
-  "Define a custom global abbrev table. Really these are
-just auto-corrects on common mis-spellings by me."
-
-  (define-abbrev-table 'global-abbrev-table
-    '(
-      ("<-" "←" nil 0)
-      ("->" "→" nil 0)
-      ("teh" "the" nil 0)
-      ("somehting" "something" nil 0)
-      ("shuold" "should" nil 0)
-      ("deprectaed" "deprecated" nil 0)
-      ("APigee" "Apigee" nil 0)
-      ("Gmeini" "Gemini" nil 0)
-      ("hting" "thing" nil 0)
-      ("rigueur" "rigeuer" nil 0)
-      ("riguer" "rigeuer" nil 0)
-      ("submint" "submit" nil 0)
-      ("rwquest" "request" nil 0)
-      ("requets" "request" nil 0)
-      ("hygeine" "hygiene" nil 0)
-      ("laucnhed" "launched" nil 0)
-      ("supproted" "supported" nil 0)
-      ("comittee" "committee" nil 0)
-      ("machien" "machine" nil 0)
-      ("machiens" "machines" nil 0)
-      ("siilar" "similar" nil 0)
-      ("cusotmer" "customer" nil 0)
-      ("accommplish" "accomplish" nil 0)
-      ("accomodate" "accommodate" nil 0)
-      ("recieve" "receive" nil 0)
-      ("vairous" "various" nil 0)
-      ("multipel" "multiple" nil 0)
-      ("acheive" "achieve" nil 0)
-      ("acheived" "achieved" nil 0)
-      ("becasue" "because" nil 0)
-      ("btw" "by the way" nil 0)
-      ("omw" "on my way" nil 0)
-      )
-    ))
-
-(dino-define-global-abbrev-table)
 
 (defun dino-prog-mode-hook-fn ()
   (abbrev-mode 1)
@@ -2666,7 +2625,6 @@ just auto-corrects on common mis-spellings by me."
 (defun dino-text-mode-hook-fn ()
   (auto-fill-mode 1)
   (abbrev-mode 1)
-  (dino-define-global-abbrev-table)
   (display-line-numbers-mode)
   (define-key text-mode-map (kbd "C-c C-c")    #'center-paragraph)
   (define-key text-mode-map (kbd "C-<insert>") #'uniline-mode)
