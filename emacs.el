@@ -323,6 +323,8 @@
   '(progn
     (grep-apply-setting 'grep-command "grep -H -i -n ")))
 
+(setq temporary-file-directory "/tmp")
+
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Some configuration specific for system-types.
 ;; Loads system-type config; e.g.
@@ -338,8 +340,6 @@
 (custom-set-variables
  '(ls-lisp-format-time-list (quote ("%Y-%m-%d %H:%M" "%Y-%m-%d %H:%M")))
  '(ls-lisp-use-localized-time-format t))
-
-(setq temporary-file-directory (if (eq system-type 'windows-nt) "c:/tmp" "/tmp"))
 
 ;; 20260131-1235
 ;; Add paths to exec-path and PATH without duplication.

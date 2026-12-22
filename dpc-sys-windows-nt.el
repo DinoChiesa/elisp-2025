@@ -2,16 +2,22 @@
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Saturday,  8 March 2025, 19:52
-;; Package-Requires: (package s)
-;; URL:
-;; X-URL:
 ;; Version: 2025.03.08
 ;; Keywords: utility
 ;; License: New BSD
 
 ;;; Commentary:
+;;
+;; Windows-specific Emacs configuration:
+;; - 8.3 short-path resolution and Git-bundled grep/find/xargs setup.
+;; - UTF-16LE clipboard coding, PowerShell (`pwsh.exe') shell, and Python UTF-8 env.
+;; - GUI font, symbol, emoji, and initial frame sizing.
+;; - `package-gnupghome-dir' MSYS/WSL path fixup for GnuPG.
 
-(require 's)
+;;; Code:
+
+(require 'seq)
+(require 'subr-x)
 
 (defvar archive-zip-use-pkzip)
 (defvar archive-zip-extract)
@@ -23,11 +29,14 @@
   "Resolves paths containing spaces (like paths starting from \"c:\\program files\")
 into the short-path form on windows. This makes it easier for emacs to execute
 commands in such directories."
-  (and s (s-trim
-          (shell-command-to-string
-           (concat "pwsh.exe -Command (New-Object -ComObject Scripting.FileSystemObject).GetFolder('"
-                   s
-                   "').ShortPath")))))
+  (when s
+    (let ((escaped (replace-regexp-in-string "'" "''" s t t)))
+      (with-temp-buffer
+        (when (zerop (call-process "pwsh.exe" nil t nil
+                                   "-NoProfile" "-Command"
+                                   (format "(New-Object -ComObject Scripting.FileSystemObject).GetFolder('%s').ShortPath"
+                                           escaped)))
+          (string-trim (buffer-string)))))))
 
 (defun dpc-windows-nt-configure-external-utilities ()
   "Fixup some external utilities for use on Windows."
@@ -46,14 +55,15 @@ commands in such directories."
 Git ships with unix-ish tools that actually work, so let's use the grep
 there (and xargs, etc)."
   (require 'grep)
-  (let* ((git-cmd (executable-find "git"))
+  (let* ((case-fold-search t)
+         (git-cmd (executable-find "git"))
          (git-bin-dir (and git-cmd
                            (dpc-windows-nt-shortpath
-                            (replace-regexp-in-string "cmd/git\.exe" "usr/bin" git-cmd)))))
+                            (replace-regexp-in-string "cmd/git\\.exe" "usr/bin" git-cmd t t)))))
     (if (and git-bin-dir (file-exists-p git-bin-dir))
-        (let ((rfn1 (lambda (s) (replace-regexp-in-string "PATH" (regexp-quote git-bin-dir) s)))
+        (let ((rfn1 (lambda (s) (replace-regexp-in-string "PATH" git-bin-dir s t t)))
               ;; I don't know why forward slashes don't work for the grep exes, but they don't.
-              (rfn2 (lambda (s) (replace-regexp-in-string "/" (regexp-quote "\\") s))))
+              (rfn2 (lambda (s) (replace-regexp-in-string "/" "\\" s t t))))
 
           (progn
             (grep-apply-setting 'grep-use-null-device nil)
@@ -72,14 +82,7 @@ there (and xargs, etc)."
                       (funcall rfn1
                                "PATH/find.exe <D> <X> -type f <F> -print0 | PATH/xargs.exe -0 PATH/grep.exe <C> -n --null -e <R>"))))))))
 
-(custom-set-variables
- ;; custom-set-variables was added by Custom.
- ;; If you edit it by hand, you could mess it up, so be careful.
- ;; Your init file should contain only one such instance.
- ;; If there is more than one, they won't work right.
- '(ls-lisp-format-time-list (quote ("%Y-%m-%d %H:%M" "%Y-%m-%d %H:%M")))
- '(ls-lisp-use-localized-time-format t)
- '(temporary-file-directory (concat (getenv "HOME") "/AppData/Local/Temp")))
+(setq temporary-file-directory "c:/tmp")
 
 ;; 20250405-1501
 ;;
@@ -106,28 +109,28 @@ there (and xargs, etc)."
 (setq initial-frame-alist
       '((top . 80) (left . 400)
         (height . 54) (width . 212)))
-(let ((preferred-fonts '("DejaVu Sans Mono" "Cascadia Mono" "Consolas")))
-  (if-let* ((font (seq-find (lambda (f) (find-font (font-spec :name f))) preferred-fonts)))
-      (progn
-        (set-frame-font (concat font " 14") nil t)
-        (unless (string= font "DejaVu Sans Mono")
-          (message "dpc-sys-windows-nt: DejaVu Sans Mono not found; using %s. Consider installing DejaVu Sans Mono for full Unicode/SVG support." font)))
-    (message "dpc-sys-windows-nt: None of %S found; using Emacs default font." preferred-fonts)))
 
+(when (display-graphic-p)
+  (let ((preferred-fonts '("DejaVu Sans Mono" "Cascadia Mono" "Consolas")))
+    (if-let* ((font (seq-find (lambda (f) (find-font (font-spec :name f))) preferred-fonts)))
+        (progn
+          (set-frame-font (concat font " 14") nil t)
+          (unless (string= font "DejaVu Sans Mono")
+            (message "dpc-sys-windows-nt: DejaVu Sans Mono not found; using %s. Consider installing DejaVu Sans Mono for full Unicode/SVG support." font)))
+      (message "dpc-sys-windows-nt: None of %S found; using Emacs default font." preferred-fonts)))
 
-;; sometimes agent-shell shows elisp ⧉. this allows it to resolve to the right glyph.
-(when (find-font (font-spec :name "Segoe UI Symbol"))
-  (set-fontset-font t 'symbol (font-spec :family "Segoe UI Symbol") nil 'append))
+  ;; sometimes agent-shell shows elisp ⧉. this allows it to resolve to the right glyph.
+  (when (find-font (font-spec :name "Segoe UI Symbol"))
+    (set-fontset-font t 'symbol (font-spec :family "Segoe UI Symbol") nil 'append))
 
-
-;; Emoji for rendering flags and etc. This is used in the time-zone package,
-;; which includes country flags for the specific timezones. NB: Microsoft's
-;; Segoe UI Emoji intentionally omits country flag glyphs - they will render as
-;; two-letter country codes (US, GB) rather than colored flags. If you want
-;; actual flag icons on Windows, install a font like Noto Color Emoji or Twemoji
-;; and prepend that font family before Segoe UI Emoji to get flags.
-(when (find-font (font-spec :name "Segoe UI Emoji"))
-  (set-fontset-font t 'emoji (font-spec :family "Segoe UI Emoji") nil 'prepend))
+  ;; Emoji for rendering flags and etc. This is used in the time-zone package,
+  ;; which includes country flags for the specific timezones. NB: Microsoft's
+  ;; Segoe UI Emoji intentionally omits country flag glyphs - they will render as
+  ;; two-letter country codes (US, GB) rather than colored flags. If you want
+  ;; actual flag icons on Windows, install a font like Noto Color Emoji or Twemoji
+  ;; and prepend that font family before Segoe UI Emoji to get flags.
+  (when (find-font (font-spec :name "Segoe UI Emoji"))
+    (set-fontset-font t 'emoji (font-spec :family "Segoe UI Emoji") nil 'prepend)))
 
 
 
@@ -165,9 +168,14 @@ there (and xargs, etc)."
 
 (setopt package-gnupghome-dir
         (concat
-         (replace-regexp-in-string "c:/" "/c/"
-                                   (replace-regexp-in-string "\\\\" "/" (getenv "HOME")))
+         (replace-regexp-in-string
+          "\\`\\([A-Za-z]\\):/"
+          (lambda (m) (format "/%s/" (downcase (match-string 1 m))))
+          (replace-regexp-in-string "\\\\" "/" (or (getenv "HOME") "") t t)
+          t)
          "/.emacs.d/elpa/gnupg"))
 
 
 (provide 'dpc-sys-windows-nt)
+
+;;; dpc-sys-windows-nt.el ends here
