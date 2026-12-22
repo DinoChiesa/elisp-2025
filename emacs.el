@@ -1645,7 +1645,9 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (setq abbrev-file-name (expand-file-name "~/elisp/abbrev_defs"))
-(setq save-abbrevs 'silently)      ;; save abbrevs without prompting
+;; `abbrev_defs' is managed in git; disable auto-saving so Emacs does not
+;; rewrite it on every `:count' increment.
+(setq save-abbrevs nil)
 (when (file-exists-p abbrev-file-name)
   (quietly-read-abbrev-file))
 ;; Allow `;'-prefixed abbrevs like `;la' and `;ra' in addition to word abbrevs.
