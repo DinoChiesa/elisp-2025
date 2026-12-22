@@ -2323,17 +2323,6 @@ more information."
 ;;   :commands (json-reformat-region) )
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; thesaurus
-;; 20241227 - API key is still working
-;;
-(use-package thesaurus
-  :defer t
-  :config
-  (thesaurus-set-bhl-api-key-from-file "~/elisp/.BigHugeLabs.apikey.txt")
-  (define-key global-map (kbd "C-c C-t") #'thesaurus-choose-synonym-and-replace))
-
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; browse-url
 ;;
 (use-package browse-url
