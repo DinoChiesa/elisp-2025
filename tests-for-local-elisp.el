@@ -39,6 +39,7 @@
 (require 'dc-g3)
 (require 'dc-magit-gerrit)
 (require 'salted)
+(require 'restclient)
 
 ;;; dc-paths tests
 
@@ -998,6 +999,129 @@
         (should (equal salted--salt-file-passphrase "pw"))
         (should backup-inhibited)
         (should (memq #'salted--write-contents write-contents-functions))))))
+
+;;; restclient tests
+
+(ert-deftest dc-test/restclient-var-eval ()
+  "Evaluates := variable expressions referencing earlier vars via restclient-var."
+  (with-temp-buffer
+    (insert ":user = alice\n"
+            ":pwd = s3cr3t\n"
+            ":auth := (concat (restclient-var \":user\") \":\" (restclient-var \":pwd\"))\n"
+            "GET https://example.com\n")
+    (goto-char (point-max))
+    (let ((vars (restclient--find-vars-before-point)))
+      (should (equal (cdr (assoc ":auth" vars)) "alice:s3cr3t")))))
+
+(ert-deftest dc-test/restclient-extract-helpers ()
+  "Finds # rc-extract lines after a request and strips surrounding quotes."
+  (should (equal (restclient--strip-surrounding-quotes "\"abc\"") "abc"))
+  (should (equal (restclient--strip-surrounding-quotes "abc") "abc"))
+  (with-temp-buffer
+    (insert "GET https://example.com/items\n\n"
+            "# rc-extract :id = $(jq -r .id)\n"
+            "#\n"
+            "# rc-extract :name = $(jq .name)\n"
+            "# stop comment\n"
+            "# rc-extract :ignored = $(jq .x)\n")
+    (goto-char (point-min))
+    (should (equal (restclient--find-extract-commands)
+                   '((":id" "jq -r .id")
+                     (":name" "jq .name"))))))
+
+(ert-deftest dc-test/restclient-shell-quote-single ()
+  "Safely single-quotes strings containing apostrophes for curl."
+  (should (equal (restclient--shell-quote-single "it's ok") "'it'\\''s ok'"))
+  (should (equal (restclient--shell-quote-single "plain") "'plain'")))
+
+(ert-deftest dc-test/restclient-decode-response-headers-only ()
+  "Ignores Content-Type mentions inside response body and handles lowercase headers."
+  (let ((raw-buf (generate-new-buffer " *rc-raw-test*"))
+        decoded-buf)
+    (unwind-protect
+        (progn
+          (with-current-buffer raw-buf
+            (insert "HTTP/1.1 200 OK\n"
+                    "content-type: application/json; charset=utf-8\n\n"
+                    "{\"note\": \"Content-Type: image/png\"}\n"))
+          (setq decoded-buf (restclient--decode-response raw-buf " *rc-dec-test*" t))
+          (with-current-buffer decoded-buf
+            (should (eq buffer-file-coding-system 'utf-8))
+            (should (string-match-p "image/png" (buffer-string)))))
+      (when (buffer-live-p raw-buf) (kill-buffer raw-buf))
+      (when (buffer-live-p decoded-buf) (kill-buffer decoded-buf)))))
+
+(ert-deftest dc-test/restclient-parse-request-at-point ()
+  "Parses method, headers, vars, compact JSON, and # rc-extract in one pass."
+  (with-temp-buffer
+    (insert ":host = https://api.example.com\n"
+            ":-compact-json = true\n"
+            "#\n"
+            "POST :host/items\n"
+            "Content-Type: application/json\n\n"
+            "{\n  \"a\": 1,\n  \"b\": 2\n}\n"
+            "# rc-extract :id = $(jq -r .id)\n")
+    (goto-char (point-min))
+    (search-forward "POST")
+    (let ((req (restclient--parse-request-at-point)))
+      (should (equal (plist-get req :method) "POST"))
+      (should (equal (plist-get req :url) "https://api.example.com/items"))
+      (should (equal (plist-get req :headers)
+                     '(("Content-Type" . "application/json"))))
+      (should (equal (plist-get req :entity) "{\"a\":1,\"b\":2}"))
+      (should (equal (plist-get req :extracts) '((":id" "jq -r .id")))))))
+
+(ert-deftest dc-test/restclient-compact-json-edge-cases ()
+  "Preserves empty JSON objects {} and does not crash on empty bodies."
+  (with-temp-buffer
+    (insert ":-compact-json = true\n"
+            "#\n"
+            "POST https://api.example.com/a\n"
+            "Content-Type: application/json\n\n"
+            "{\n  \"filter\": {}\n}\n"
+            "#\n"
+            "GET https://api.example.com/b\n"
+            "Content-Type: application/json\n"
+            "#note: not a header\n")
+    (goto-char (point-min))
+    (search-forward "POST")
+    (let ((req (restclient--parse-request-at-point)))
+      (should (equal (plist-get req :entity) "{\"filter\":{}}")))
+    (search-forward "GET")
+    (let ((req (restclient--parse-request-at-point)))
+      (should (equal (plist-get req :entity) ""))
+      (should (equal (plist-get req :headers)
+                     '(("Content-Type" . "application/json")))))))
+
+(ert-deftest dc-test/restclient-prettify-json-unicode-safe ()
+  "Decodes normal \\uXXXX escapes while preserving surrogates and JSON syntax."
+  (with-temp-buffer
+    (insert "{\"ok\":\"\\u00e9\",\"surrogate\":\"\\uD83D\\uDE00\",\"q\":\"\\u0022\",\"esc\":\"\\\\u00e9\"}")
+    (restclient--prettify-json-unicode)
+    (should (equal (buffer-string)
+                   "{\"ok\":\"é\",\"surrogate\":\"\\uD83D\\uDE00\",\"q\":\"\\u0022\",\"esc\":\"\\\\u00e9\"}"))))
+
+(ert-deftest dc-test/restclient-sse-text-mode-no-prompt ()
+  "Non-matching SSE response in text-mode does not prompt for comment syntax."
+  (let ((restclient--request-time-start (current-time))
+        (restclient--request-time-end (current-time)))
+    (with-temp-buffer
+      (insert "HTTP/1.1 200 OK\n"
+              "Content-Type: text/event-stream\n\n"
+              "data: hello\n")
+      (goto-char (point-min))
+      (restclient--prettify-response "GET" "https://example.com/events")
+      (should (string-match-p "data: hello" (buffer-string))))))
+
+(ert-deftest dc-test/restclient-jump-prev-first-line ()
+  "Jumps back to a single-line first request at point-min."
+  (with-temp-buffer
+    (insert "GET https://example.com/1\n"
+            "#\n"
+            "GET https://example.com/2\n")
+    (goto-char (point-max))
+    (restclient-jump-prev)
+    (should (= (point) (point-min)))))
 
 (provide 'tests-for-local-elisp)
 

@@ -4525,11 +4525,6 @@ counteracts that. "
   :config
   (progn
     (require 'dino-netrc)
-    (defun dpc--around-restclient-http-do (orig-fn &rest args)
-      "make emacs be less chatty when sending requests"
-      (let (url-mime-charset-string url-user-agent url-extensions-header)
-        (apply orig-fn args)))
-    (advice-add 'restclient-http-do :around #'dpc--around-restclient-http-do)
 
     (if (not (fboundp 'json-pretty-print-buffer))
         (defun json-pretty-print-buffer ()
