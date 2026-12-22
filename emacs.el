@@ -2900,6 +2900,8 @@ more information."
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; protobuf mode
 ;; used rarely
+;; On work systems, use Google's internal `protobuffer' (`protobuffer-mode').
+;; Off work systems, fall back to MELPA's `protobuf-mode'.
 
 (use-package protobuffer
   :when (dino-is-work-system)
