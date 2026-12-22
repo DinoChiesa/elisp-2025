@@ -1111,10 +1111,7 @@ server program."
     (setf (alist-get 'jsonnet-mode apheleia-mode-alist) 'jsonnetfmt))
 
   (when (boundp 'eglot-server-programs)
-    (if (alist-get 'jsonnet-mode eglot-server-programs)
-        (setf (alist-get 'jsonnet-mode eglot-server-programs) #'dpc/jsonnet-lsp)
-      (add-to-list 'eglot-server-programs
-                   `(jsonnet-mode dpc/jsonnet-lsp))))
+    (setf (alist-get 'jsonnet-mode eglot-server-programs) #'dc-jn/lsp))
 
   ;; 20250406-1450
   ;;
