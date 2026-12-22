@@ -7,11 +7,13 @@
 
 ;;; Commentary:
 
-;; XML AST parsing overrides, pretty printing, comment handling, and HTML/XML entity escaping.
+;; Comment-preserving XML parsing (`dc-xml/parse-region', `dc-xml/with-comments'),
+;; pretty printing, comment handling, XPath display, and HTML/XML entity escaping.
 
 ;;; Code:
 
-(require 'xml) ;; load before redefining xml-parse-tag-1 so ours wins
+(require 'cl-lib)
+(require 'xml)
 (require 'nxml-mode nil t)
 
 (eval-and-compile
@@ -39,10 +41,17 @@
 (declare-function xmltok-start-tag-local-name "xmltok" ())
 (declare-function nxml-backward-up-element "nxml-mode" ())
 
-;;; XML parse override to preserve comments
-(defun xml-parse-tag-1 (&optional parse-dtd parse-ns)
-  "Like `xml-parse-tag', but possibly modify the buffer while working.
-Retains XML comments as (nil . \"<!-- comment -->\") nodes."
+;;; Comment-Preserving XML Parsing
+;;
+;; Emacs's built-in `xml.el' strips XML comments during parsing and cannot
+;; serialize them.  `dc-xml--parse-tag-1' and `dc-xml--debug-print-internal'
+;; are intentionally kept here for comment-preserving XML round-tripping,
+;; installed only transiently via `cl-letf' in `dc-xml/with-comments' /
+;; `dc-xml/parse-region' so global `xml-parse-region' callers are unaffected.
+
+(defun dc-xml--parse-tag-1 (&optional parse-dtd parse-ns)
+  "Like `xml-parse-tag-1', but retain XML comments as (nil . \"<!-- ... -->\").
+PARSE-DTD and PARSE-NS are passed through as in `xml-parse-tag-1'."
   (let* ((xml-validating-parser (or parse-dtd xml-validating-parser))
          (xml-ns
           (cond ((eq parse-ns 'symbol-qnames)
@@ -58,7 +67,7 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
      ((looking-at-p "<\\?")
       (search-forward "?>")
       (skip-syntax-forward " ")
-      (xml-parse-tag-1 parse-dtd xml-ns))
+      (dc-xml--parse-tag-1 parse-dtd xml-ns))
      ;; CDATA
      ((looking-at "<!\\[CDATA\\[")
       (let ((pos (match-end 0)))
@@ -72,8 +81,8 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
       (let ((dtd (xml-parse-dtd parse-ns)))
         (skip-syntax-forward " ")
         (if xml-validating-parser
-            (cons dtd (xml-parse-tag-1 nil xml-ns))
-          (xml-parse-tag-1 nil xml-ns))))
+            (cons dtd (dc-xml--parse-tag-1 nil xml-ns))
+          (dc-xml--parse-tag-1 nil xml-ns))))
      ;; comment - preserved!
      ((looking-at-p "<!--")
       (let ((start (point))
@@ -120,7 +129,7 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
                                                  (point-max))))
                        node-name))
                ((= (char-after) ?<)
-                (let ((tag (xml-parse-tag-1 nil xml-ns)))
+                (let ((tag (dc-xml--parse-tag-1 nil xml-ns)))
                   (when tag
                     (push tag children))))
                (t
@@ -133,7 +142,9 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
           (nreverse children))
          (t
           (error "XML: (Well-Formed) Couldn't parse tag: %s"
-                 (buffer-substring-no-properties (- (point) 10) (+ (point) 1)))))))
+                 (buffer-substring-no-properties
+                  (max (point-min) (- (point) 10))
+                  (min (point-max) (+ (point) 1))))))))
      (t
       (unless xml-sub-parser
         (error "XML: (Well-Formed) Invalid character"))
@@ -143,8 +154,8 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
                  (buffer-substring-no-properties (point) (min (+ (point) 10) (point-max)))))
         s)))))
 
-(defun xml-debug-print-internal (xml indent-string)
-  "Outputs the XML tree in the current buffer with comments supported."
+(defun dc-xml--debug-print-internal (xml indent-string)
+  "Like `xml-debug-print-internal', but output (nil . COMMENT) nodes as-is."
   (let ((tree xml)
         attlist)
     (insert indent-string ?< (symbol-name (xml-node-name tree)))
@@ -165,7 +176,7 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
             (insert (cdr node)))
            (t
             (insert ?\n)
-            (xml-debug-print-internal node (concat indent-string "  ")))))
+            (dc-xml--debug-print-internal node (concat indent-string "  ")))))
          ((stringp node)
           (insert (xml-escape-string node)))
          (t
@@ -173,6 +184,22 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
       (when (not (and (null (cdr tree)) (stringp (car tree))))
         (insert ?\n indent-string))
       (insert ?< ?/ (symbol-name (xml-node-name xml)) ?>))))
+
+(defmacro dc-xml/with-comments (&rest body)
+  "Evaluate BODY with XML parsing and printing preserving comments.
+Temporarily binds `xml-parse-tag-1' and `xml-debug-print-internal' so
+XML comments are retained as (nil . \"<!-- comment -->\") nodes."
+  (declare (indent 0) (debug t))
+  `(cl-letf (((symbol-function 'xml-parse-tag-1) #'dc-xml--parse-tag-1)
+             ((symbol-function 'xml-debug-print-internal) #'dc-xml--debug-print-internal))
+     ,@body))
+
+(defun dc-xml/parse-region (&optional beg end buffer parse-dtd parse-ns)
+  "Like `xml-parse-region', but preserve XML comments as (nil . COMMENT) nodes."
+  (dc-xml/with-comments
+    (xml-parse-region beg end buffer parse-dtd parse-ns)))
+
+;;; Pretty Printing
 
 (defun dc-xml/pretty-print-region (begin end)
   "Pretty format XML markup in region between BEGIN and END."
@@ -192,8 +219,8 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
           (while (search-forward-regexp "\\(<\\([a-zA-Z][-:A-Za-z0-9]*\\)\\|['\"]\\) \\(xmlns[=:]\\)" end-marker t)
             (goto-char (match-end 0))
             (backward-char 6) (insert "\n"))
-          (indent-region begin end-marker nil)
-          (when orig-mode (funcall orig-mode)))
+          (indent-region begin end-marker nil))
+      (when orig-mode (funcall orig-mode))
       (set-marker end-marker nil)))
   (message "All indented!"))
 
@@ -201,6 +228,8 @@ Retains XML comments as (nil . \"<!-- comment -->\") nodes."
   "Pretty print XML in the entire buffer."
   (interactive)
   (dc-xml/pretty-print-region (point-min) (point-max)))
+
+;;; Entity Escaping
 
 (defvar dc-xml-html-escape-pairs '(("&" "&amp;")
                                    ("<" "&lt;")
@@ -246,8 +275,11 @@ When REVERSE-DIR is non-nil, replace cadr with car in reverse pair order."
   (interactive "r")
   (dc-xml--apply-pairs-in-region start end dc-xml-escape-pairs t))
 
+;;; Comments & Navigation
+
 (defun dc-xml/comment-region (beg end &optional arg)
-  "Comment or uncomment XML in region from BEG to END, handling nesting."
+  "Comment or uncomment XML in region from BEG to END, handling nesting.
+With prefix ARG (C-u), uncomment an XML comment in the region."
   (interactive "*r\nP")
   (when (> beg end)
     (let ((tmp beg)) (setq beg end end tmp)))
@@ -258,13 +290,17 @@ When REVERSE-DIR is non-nil, replace cadr with car in reverse pair order."
         (goto-char (point-min))
         (cond
          ((and (listp arg) (> (length arg) 0)
-               (re-search-forward "<!-- *\\(.*\n\\)+ *-->" nil t))
+               (re-search-forward "<!--\\(?:.\\|\n\\)*?-->" nil t))
           (goto-char (point-min))
           (when (re-search-forward "<!-- *\n?" nil t)
             (replace-match ""))
           (goto-char (point-max))
-          (when (re-search-backward "\n? *-->\n?" nil t)
-            (replace-match ""))
+          (when (re-search-backward "-->" nil t)
+            (let ((end (if (eq (char-after (match-end 0)) ?\n)
+                           (1+ (match-end 0))
+                         (match-end 0))))
+              (skip-chars-backward " \t")
+              (delete-region (point) end)))
           (goto-char (point-min))
           (while (search-forward "< ! - -" nil t)
             (replace-match "<!--" nil t))
@@ -300,6 +336,8 @@ When REVERSE-DIR is non-nil, replace cadr with car in reverse pair order."
 (defun dc-xml/nxml-where ()
   "Display the XPath hierarchy of XML elements at point."
   (interactive)
+  (unless (derived-mode-p 'nxml-mode)
+    (user-error "Buffer is not in nxml-mode"))
   (let ((path nil))
     (save-excursion
       (save-restriction

@@ -482,14 +482,19 @@
     (dc-xml/comment-region (point-min) (point-max) '(4))
     (should (equal (buffer-string) "<root>\n  <!--inner-->\n</root>\n")))
   (with-temp-buffer
+    (insert "<!-- <foo/> -->")
+    (dc-xml/comment-region (point-min) (point-max) '(4))
+    (should (equal (buffer-string) "<foo/>")))
+  (with-temp-buffer
     (dc-xml/comment-region (point-min) (point-max))
     (should (equal (buffer-string) ""))))
 
 (ert-deftest dc-test/xml-parse-tag-preserves-comments ()
-  "Custom `xml-parse-tag-1' retains XML comments as (nil . comment) nodes."
+  "`dc-xml/parse-region' retains XML comments without globally overriding `xml-parse-tag-1'."
+  (should-not (eq (symbol-function 'xml-parse-tag-1) #'dc-xml--parse-tag-1))
   (with-temp-buffer
     (insert "<root><!-- keep me --><child/></root>")
-    (let* ((tree (car (xml-parse-region (point-min) (point-max))))
+    (let* ((tree (car (dc-xml/parse-region (point-min) (point-max))))
            (children (xml-node-children tree)))
       (should (equal (car children) '(nil . "<!-- keep me -->")))
       (should (eq (xml-node-name (cadr children)) 'child)))))
