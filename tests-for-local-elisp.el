@@ -502,14 +502,23 @@
              (lambda () "grep")))
     (should (equal (dc-ss/alphaexact-startswith-first
                     '("rgrep" "grep-find" "grep" "lgrep" "grep-mode"))
-                   '("grep" "grep-find" "grep-mode" "lgrep" "rgrep")))))
+                   '("grep" "grep-find" "grep-mode" "lgrep" "rgrep")))
+    (let ((completion-ignore-case t))
+      (should (equal (dc-ss/alphaexact-startswith-first
+                      '("rgrep" "Grep-find" "GREP" "lgrep"))
+                     '("GREP" "Grep-find" "lgrep" "rgrep"))))))
 
 (ert-deftest dc-test/ss-files-sorting ()
   "Places exact match first, sorts ignoring trailing slash, and puts ./ last."
   (cl-letf (((symbol-function 'minibuffer-contents-no-properties)
              (lambda () "~/dir/foo")))
     (should (equal (dc-ss/files '("./" "foo-bar/" "bar" "foo" "foo/"))
-                   '("foo" "bar" "foo/" "foo-bar/" "./")))))
+                   '("foo" "bar" "foo/" "foo-bar/" "./"))))
+  ;; Does not falsely promote suffix matches like "auto-insert-plus.el" over "el/"
+  (cl-letf (((symbol-function 'minibuffer-contents-no-properties)
+             (lambda () "~/elisp/el")))
+    (should (equal (dc-ss/files '("auto-insert-plus.el" "bar.el" "el/" "elisp.el"))
+                   '("el/" "auto-insert-plus.el" "bar.el" "elisp.el")))))
 
 (ert-deftest dc-test/ss-completion-fn ()
   "Returns category metadata for supported categories and errors otherwise."

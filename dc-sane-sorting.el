@@ -1,4 +1,4 @@
-;;; dc-sane-sorting.el  -*- coding: utf-8; lexical-binding: t;  -*-
+;;; dc-sane-sorting.el --- Sane completion sorting for icomplete-vertical-mode  -*- coding: utf-8; lexical-binding: t;  -*-
 
 ;; Copyright (c) 2025 Google LLC
 ;;
@@ -23,7 +23,7 @@
 ;; behavior originally became available, but it exists in emacs v29-31, in my
 ;; experience.  This default behavior seems counter-intuitive and user-hostile
 ;; to me. It results in a geometrically pleasing presentation, but
-;; informationnally, the default sort order seems irrelevant.
+;; informationally, the default sort order seems irrelevant.
 
 ;; This module adds two things that help:
 ;;
@@ -75,10 +75,11 @@
 
 
 (require 'cl-seq) ;; cl-remove-if
+(require 'subr-x)
 
 ;; ==== sorters
 (defun dc-ss/alpha (candidates)
-  "Sorts the model CANDIDATE by name"
+  "Sort CANDIDATES alphabetically."
   (sort candidates :lessp #'string<))
 
 (defun dc-ss/alpha-exactfirst (candidates)
@@ -138,9 +139,11 @@ is probably better.
     ;; 1. Identify and categorize candidates
     (dolist (candidate candidates)
       (cond
-       ((string= candidate cur-input)
+       ((if completion-ignore-case
+            (eq t (compare-strings candidate nil nil cur-input nil nil t))
+          (string= candidate cur-input))
         (push candidate exact-matches))
-       ((string-prefix-p cur-input candidate)
+       ((string-prefix-p cur-input candidate completion-ignore-case)
         (push candidate starts-with-matches))
        (t
         (push candidate remaining-candidates))))
@@ -179,15 +182,9 @@ the `file' category in `completion-category-overrides', like so:
 
     ;;(message "cur-input (%s)" cur-input)
     (let* ((last-segment (file-name-nondirectory cur-input))
-           (exact-match (and (not (s-blank? last-segment))
-                             (or
-                              (car
-                               (member last-segment candidates))
-                              (cl-find-if
-                               (lambda (s) (or
-                                            (s-ends-with? last-segment s)
-                                            (s-ends-with? (concat last-segment "/") s)))
-                               candidates)))))
+           (exact-match (and (not (string-blank-p last-segment))
+                             (or (car (member last-segment candidates))
+                                 (car (member (concat last-segment "/") candidates))))))
       ;;(message "last (%s) exact(%s)" last-segment exact-match)
 
       (let* ((strip-trailing-slash
@@ -240,7 +237,7 @@ Without this function:
    (completing-read \"Choose: \" candidates nil t)
 
 The list is shown with the shortest candidate first, the longest
-candidate last?  With this function:
+candidate last.  With this function:
 
    (completing-read
       \"Choose: \"
@@ -260,11 +257,10 @@ be sorted:
   (unless (memq category-symbol dc-ss-supported-categories)
     (error "Invalid category symbol: %s. Supported categories are: %s"
            category-symbol dc-ss-supported-categories))
-  (let ((candidates candidates))
-    (lambda (string pred action)
-      (if (eq action 'metadata)
-          `(metadata (category . ,category-symbol))
-        (complete-with-action action candidates string pred)))))
+  (lambda (string pred action)
+    (if (eq action 'metadata)
+        `(metadata (category . ,category-symbol))
+      (complete-with-action action candidates string pred))))
 
 ;; Define two new categories.
 ;;
@@ -291,10 +287,13 @@ be sorted:
 
 (dolist (entry
          `((startswith    . ((styles . (substring))
+                             (display-sort-function . ,#'dc-ss/alphaexact-startswith-first)
                              (cycle-sort-function . ,#'dc-ss/alphaexact-startswith-first)))
            (sorted-sanely . ((styles . (substring))
+                             (display-sort-function . ,#'dc-ss/alpha)
                              (cycle-sort-function . ,#'dc-ss/alpha)))
            (unsorted      . ((styles . (substring))
+                             (display-sort-function . ,#'identity)
                              (cycle-sort-function . ,#'identity)))))
   (setf (alist-get (car entry) completion-category-overrides) (cdr entry)))
 
