@@ -507,7 +507,7 @@
   )
 
 ;; 20260830-0948
-;; in place of company-mode which is apparently very 2018
+;; in place of company-mode which apparently is very 2018
 (use-package corfu
   :ensure t
   :custom
@@ -543,22 +543,21 @@
   :ensure t
   :defer nil)
 
-(if ;;(or (not (eq system-type 'windows-nt))
-    (version< emacs-version "30.1")
-    (use-package fzf
-      ;; fuzzy find in emacs, fast way to open files deep in a tree
-      :defer t
-      :commands (fzf fzf-find-file)
-      :bind (("C-x j" . fzf));; or should I use fzf-find-file? not sure.
-      :config (setq fzf/args "-x --color bw --print-query --margin=1,0 --no-hscroll"
-                    fzf/executable "fzf"
-                    fzf/git-grep-args "-i --line-number %s"
-                    ;; command used for `fzf-grep-*` functions
-                    fzf/grep-command "rg --no-heading -nH"
-                    ;; fzf/grep-command "grep -nrH")
-                    ))
-  ;; fzf-johnc-updated depends on something first made available in 30.1.
-  (require 'fzf-johnc-updated))
+(use-package fzf
+  ;; fuzzy find in emacs, fast way to open files deep in a tree
+  :defer t
+  :commands (fzf fzf-find-file)
+  :vc (:url "https://github.com/JohnC32/fzf.el" ;; JohnC32 has updates for windows OS
+       :branch "master"
+       :rev :newest)
+  :bind (("C-x j" . fzf));; or should I use fzf-find-file? not sure.
+  :config (setq fzf/args "-x --color bw --print-query --margin=1,0 --no-hscroll"
+                fzf/executable "fzf"
+                fzf/git-grep-args "-i --line-number %s"
+                ;; command used for `fzf-grep-*` functions
+                fzf/grep-command "rg --no-heading -nH"
+                ;; fzf/grep-command "grep -nrH")
+                ))
 
 (defun dino-rego-mode-fn ()
   (display-line-numbers-mode)
@@ -1314,23 +1313,9 @@ server program."
 ;;
 
 (defun dino-go-mode-fn ()
-  ;; 20250310-2243
-  ;; Not sure, but this does not appear to get executed with go-mode or go-ts-mode
-  ;;(setq-default)
   (setq tab-width 2
         standard-indent 2
         indent-tabs-mode t) ;; golang prefers tabs, wow, ugh
-
-  ;; go-mode is external, so there is no shared go-base-mode-map.
-  (let ((local-map (current-local-map))) ;; go-mode-map or go-ts-mode-map
-    (when local-map
-      (mapc (lambda (binding)
-              (define-key local-map (kbd (car binding)) (cdr binding)))
-            '(("ESC C-R" . indent-region)
-              ("ESC #"   . dc-edit/indent-buffer)
-              ("C-c C-w" . compare-windows)
-              ("C-c C-c" . comment-region)
-              ))))
 
   (eval-after-load "flycheck"
     '(progn
@@ -1346,20 +1331,28 @@ server program."
   ;; still need this? 20241203-0215
   (require 'goflycheck)
   (flycheck-mode 1)
-  (add-hook 'before-save-hook 'delete-trailing-whitespace nil 'local) )
-
-(add-hook 'go-mode-hook 'dino-go-mode-fn)
-
+  (add-hook 'before-save-hook 'delete-trailing-whitespace nil 'local))
 
 (use-package go-ts-mode
-  :defer t
-  :ensure t
-  :after flycheck
-  :config (progn
-            ;;(require 'go-mode-autoloads) ;; editing mode
-            (load "go-mode-autoloads") ;; editing mode; there is no provide statement!
-            ;; for flycheck or compile support, I need the go binary on the path
-            (add-hook 'go-ts-mode-hook 'dino-go-mode-fn)))
+  :ensure nil
+  :hook (go-ts-mode . dino-go-mode-fn)
+  :bind (:map go-ts-mode-map
+         ("ESC C-R" . indent-region)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c C-w" . compare-windows)
+         ("C-c C-c" . comment-region))
+  :config
+  ;;(require 'go-mode-autoloads) ;; editing mode
+  (load "go-mode-autoloads")) ;; editing mode; there is no provide statement!
+
+;; Classic go-mode fallback (only runs if go-mode is ever loaded).
+(add-hook 'go-mode-hook #'dino-go-mode-fn)
+(with-eval-after-load 'go-mode
+  (bind-keys :map go-mode-map
+             ("ESC C-R" . indent-region)
+             ("ESC #"   . dc-edit/indent-buffer)
+             ("C-c C-w" . compare-windows)
+             ("C-c C-c" . comment-region)))
 
 
 (use-package org
@@ -1913,23 +1906,17 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
           (hs-minor-mode t)
           (display-line-numbers-mode)
           (apheleia-mode)
-          (add-hook 'before-save-hook #'delete-trailing-whitespace nil t)
-          ;; powershell-mode is external, so there is no shared powershell-base-mode-map.
-          (let ((local-map (current-local-map))) ;; powershell-mode-map / powershell-ts-mode-map
-            (when local-map
-              (mapc (lambda (binding)
-                      (define-key local-map (kbd (car binding)) (cdr binding)))
-                    '(("ESC C-R" . indent-region)
-                      ("ESC #"   . dc-edit/indent-buffer)
-                      ("ESC ."   . completion-at-point)
-                      ("C-c C-c" . comment-region)
-                      ("C-c C-w" . compare-windows)
-                      ("ESC C-i" . completion-at-point)
-                      ("C-c C-g" . apheleia-format-buffer)
-                      ))))
-          )
+          (add-hook 'before-save-hook #'delete-trailing-whitespace nil t))
   :commands (powershell-mode)
   :hook (powershell-mode . dino-powershell-mode-fn)
+  :bind (:map powershell-mode-map
+         ("ESC C-R" . indent-region)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("ESC ."   . completion-at-point)
+         ("C-c C-c" . comment-region)
+         ("C-c C-w" . compare-windows)
+         ("ESC C-i" . completion-at-point)
+         ("C-c C-g" . apheleia-format-buffer))
   :config
   (with-eval-after-load 'apheleia
     ;; The following requires:
@@ -2557,35 +2544,32 @@ more information."
 ;;
 
 (defun dino-dired-mode-hook-fn ()
-  (mapc (lambda (binding)
-          (define-key dired-mode-map (kbd (car binding)) (cdr binding)))
-        '(( "C-c C-g" . dc-dired/kill-new-file-contents)
-          ( "C-c C-c" . dc-dired/copy-file-to-dir-in-other-window)
-          ( "C-c C-m" . dc-dired/move-file-to-dir-in-other-window)
-          ( "C-c s"   . dc-dired/scp-other-side)
-          ( "C-k"     . dc-dired/copy-filename)
-          ;;( "C-c C-s" . g4-status-or-magit)
-          ;;( "C-x m" . magit-status)
-          ;; converse of i (dired-maybe-insert-subdir)
-          ( "K" . dired-kill-subdir)
-          ( "L" . ffap-literally) ;; no coding conversion (see "enriched mode")
-          ( "F" . dc-dired/do-find)
-          ( "s" . dc-dired/sort-cycle)
-          ( "S" . dc-dired/do-symlink)))
-
-  (if (dino-is-work-system)
-      (define-key dired-mode-map  (kbd "C-c C-s") #'g4-status-or-magit)
-    (define-key dired-mode-map  (kbd "C-c C-s") #'magit-status))
   (dc-dired/sort-cycle "t") ;; on init, sort by time
   (auto-revert-mode 1))
 
 (use-package dired
   :ensure nil
   :hook (dired-mode . dino-dired-mode-hook-fn)
+  :bind (:map dired-mode-map
+         ("C-c C-g" . dc-dired/kill-new-file-contents)
+         ("C-c C-c" . dc-dired/copy-file-to-dir-in-other-window)
+         ("C-c C-m" . dc-dired/move-file-to-dir-in-other-window)
+         ("C-c s"   . dc-dired/scp-other-side)
+         ("C-k"     . dc-dired/copy-filename)
+         ;;("C-c C-s" . g4-status-or-magit)
+         ;;("C-x m" . magit-status)
+         ;; converse of i (dired-maybe-insert-subdir)
+         ("K"       . dired-kill-subdir)
+         ("L"       . ffap-literally) ;; no coding conversion (see "enriched mode")
+         ("F"       . dc-dired/do-find)
+         ("s"       . dc-dired/sort-cycle)
+         ("S"       . dc-dired/do-symlink))
   :config
   (require 'dc-dired)
   ;; eliminate the gid in dired when using ls-lisp (eg, on windows)
-  (setq ls-lisp-verbosity '(links uid)))
+  (setq ls-lisp-verbosity '(links uid))
+  (keymap-set dired-mode-map "C-c C-s"
+              (if (dino-is-work-system) #'g4-status-or-magit #'magit-status)))
 
 (use-package dired-narrow
   :ensure t
@@ -4224,30 +4208,27 @@ counteracts that. "
   ;; some of my own java-mode helpers
   (require 'dcjava)
 
-  (let ((local-map (current-local-map)))
-    (when local-map
-      (mapc (lambda (binding)
-              (define-key local-map (kbd (car binding)) (cdr binding)))
-            '(("M-TAB"     . completion-at-point)
-              ("C-c p"     . dcjava/insert-inferred-package-name)
-              ("C-c C-i"   . dcjava/auto-add-import)
-              ("C-c C-l"   . dcjava/learn-new-import)
-              ("C-c C-f"   . dcjava/find-wacapps-java-source-for-class-at-point)
-              ("C-c C-r"   . dcjava/reload-classlist)
-              ("ESC #"     . dc-edit/indent-buffer)
-              ("C-c ! l"   . dino/toggle-flymake-diagnostics)
-              ("ESC C-R"   . indent-region)
-              ;;("C-c C-s" . dcjava/sort-import-statements) ;; obsolete with gformat+apheleia
-              ("C-c C-c"   . comment-region)
-              ("C-c C-s"   . magit-status)
-              ("C-c C-t"   . dcjava/apiplatform-swap-tree)
-              ("C-c C-g f" . dcjava/gformat-buffer) ;; not C-c C-g ? also, unnecessary with apheleia
-              ))))
-
   (add-hook 'before-save-hook 'delete-trailing-whitespace 0 t))
 
 (add-hook 'java-mode-hook 'dino-java-mode-fn)
 ;;(remove-hook 'java-ts-mode-hook 'dino-java-mode-fn)
+
+(with-eval-after-load 'cc-mode
+  (bind-keys :map java-mode-map
+             ("M-TAB"     . completion-at-point)
+             ("C-c p"     . dcjava/insert-inferred-package-name)
+             ("C-c C-i"   . dcjava/auto-add-import)
+             ("C-c C-l"   . dcjava/learn-new-import)
+             ("C-c C-f"   . dcjava/find-wacapps-java-source-for-class-at-point)
+             ("C-c C-r"   . dcjava/reload-classlist)
+             ("ESC #"     . dc-edit/indent-buffer)
+             ("C-c ! l"   . dino/toggle-flymake-diagnostics)
+             ("ESC C-R"   . indent-region)
+             ;;("C-c C-s" . dcjava/sort-import-statements) ;; obsolete with gformat+apheleia
+             ("C-c C-c"   . comment-region)
+             ("C-c C-s"   . magit-status)
+             ("C-c C-t"   . dcjava/apiplatform-swap-tree)
+             ("C-c C-g f" . dcjava/gformat-buffer))) ;; not C-c C-g ? also, unnecessary with apheleia
 
 ;; 20230828-1658
 ;; treesitter mode for Java with emacs 29.x.
@@ -4272,7 +4253,24 @@ counteracts that. "
   (dino-java-mode-fn)
   )
 
-(add-hook 'java-ts-mode-hook #'dino-java-ts-mode-fn)
+(use-package java-ts-mode
+  :ensure nil
+  :hook (java-ts-mode . dino-java-ts-mode-fn)
+  :bind (:map java-ts-mode-map
+         ("M-TAB"     . completion-at-point)
+         ("C-c p"     . dcjava/insert-inferred-package-name)
+         ("C-c C-i"   . dcjava/auto-add-import)
+         ("C-c C-l"   . dcjava/learn-new-import)
+         ("C-c C-f"   . dcjava/find-wacapps-java-source-for-class-at-point)
+         ("C-c C-r"   . dcjava/reload-classlist)
+         ("ESC #"     . dc-edit/indent-buffer)
+         ("C-c ! l"   . dino/toggle-flymake-diagnostics)
+         ("ESC C-R"   . indent-region)
+         ;;("C-c C-s" . dcjava/sort-import-statements) ;; obsolete with gformat+apheleia
+         ("C-c C-c"   . comment-region)
+         ("C-c C-s"   . magit-status)
+         ("C-c C-t"   . dcjava/apiplatform-swap-tree)
+         ("C-c C-g f" . dcjava/gformat-buffer))) ;; not C-c C-g ? also, unnecessary with apheleia
 
 
 (c-add-style "myJavaStyle"
@@ -4419,10 +4417,7 @@ counteracts that. "
 (use-package vdiff
   :defer t
   :config
-  (defun dino-vdiff-mode-fn ()
-    (define-key vdiff-mode-map (kbd "C-c") vdiff-mode-prefix-map))
-
-  (add-hook 'vdiff-mode-hook 'dino-vdiff-mode-fn))
+  (define-key vdiff-mode-map (kbd "C-c") vdiff-mode-prefix-map))
 
 (defun dino-nginx-mode-fn()
   (electric-pair-mode)
@@ -4603,7 +4598,6 @@ counteracts that. "
 ;;
 ;; As a result I think all of the below is unnecessary now.
 
-;;  go/corpssh-faq#fewer-touches
 (defun dino-tramp-setup ()
   "This function tries to set some things for tramp."
   ;; https://www.gnu.org/software/tramp/#Using-ssh-connection-sharing-1
@@ -4645,19 +4639,6 @@ counteracts that. "
      (compilation-shell-name . "/bin/bash")
      ))
 
-  ;; 20250218-0244
-  ;; ;
-  ;; I'm commenting these next 2 sections out.  I upgraded tramp today, and
-  ;; suddenly tramp is starting up, even when I am not using tramp
-  ;; or opening a buffer over tramp. WTF Tramp?
-
-  ;; (connection-local-set-profiles
-  ;;  '(:application tramp :protocol "ssh" :machine "cloudtop")
-  ;;  'remote-bash)
-
-  ;; (connection-local-set-profiles
-  ;;  '(:application tramp :protocol "ssh" :machine "dpchiesa.c.googlers.com")
-  ;;  'remote-bash)
 
   ;; tell tramp to FRICKING USE MY PATH on the remote machine, why would it do otherwise?
   (add-to-list 'tramp-remote-path 'tramp-own-remote-path)
@@ -4680,35 +4661,6 @@ counteracts that. "
       (setq-local vc-handled-backends nil)))
 (add-hook 'find-file-hook 'dino-vc-off-if-remote)
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-
-
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; url
-;;
-;; ;; If you want emacs to use the system proxy, you need to do
-;; ;; this:
-;; ;;; set up the proxy
-;; (setq url-using-proxy t)
-;; (setq url-proxy-services
-;; '(("http" . "localhost:8888")))
-;;
-;; To make this happen automatically, read the registry before
-;; each URL retrieval, and set the proxy appropriately.
-;;
-;;(if (eq system-type 'windows-nt)
-;;    (eval-after-load "url"
-;;      '(progn
-;;         (require 'w32-registry)
-;;         (defadvice url-http-create-request (before
-;;                                             dino-set-proxy-dynamically
-;;                                             activate)
-;;          "Before retrieving a URL, query the IE Proxy settings, and use them."
-;;           (let ((proxy (w32reg-get-ie-proxy-config)))
-;;             (setq url-using-proxy proxy
-;;                   url-proxy-services proxy))))))
-
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4718,7 +4670,6 @@ counteracts that. "
 ;; most recently modified. So if I open a file Tuesday and save it
 ;; intermittently through the week, it won't bubble up in the `recentf-list'.
 ;;
-
 (use-package recentf
   :defer t
   :commands (recentf-mode recentf-open)
@@ -4772,8 +4723,6 @@ Enable `recentf-mode' if it isn't already."
 ;; can also add this to source code: // (set-variable time-stamp-format "%Y-%:b-%02d %02H:%02M:%02S")
 
 (add-hook 'before-save-hook 'time-stamp)  ; update time stamps when saving
-
-
 
 
 
@@ -4887,78 +4836,88 @@ Enable `recentf-mode' if it isn't already."
 ;;
 ;; (define-key global-map (kbd "C-;") nil) ;; works to unset a key
 
-(define-key global-map (kbd "C-x 7")       #'dc-utils/toggle-frame-split)
-(define-key global-map (kbd "C-x C-b")     #'ibuffer) ; instead of buffer-list
-(define-key global-map (kbd "C-x 1")       #'delete-other-windows)
-(define-key global-map (kbd "C-x |")       #'align-regexp)
-(define-key global-map (kbd "C-x ?")       #'describe-text-properties)
-(define-key global-map (kbd "C-x w")       #'dc-edit/fixup-linefeeds)
-(define-key global-map (kbd "C-c u")       #'dc-edit/insert-uuid)
-(define-key global-map (kbd "C-c f")       #'dc-edit/insert-filename)
-(define-key global-map (kbd "C-c C-l")     #'lorem-ipsum)
-(define-key global-map (kbd "C-c b")       #'dc-edit/base64-insert-file)
-(define-key global-map (kbd "C-c 1")       #'just-one-space)
-(define-key global-map (kbd "C-c s")       #'search-forward-regexp)
-(define-key global-map (kbd "C-c C-s")     #'magit-status)
-(define-key global-map (kbd "C-c y")       #'display-line-numbers-mode)
-(define-key global-map (kbd "C-c q")       #'query-replace)
-(define-key global-map (kbd "C-c c")       #'goto-char)
-(define-key global-map (kbd "C-c r")       #'replace-regexp)
-(define-key global-map (kbd "C-x t")       #'dc-ts/insert-timeofday)
-(define-key global-map (kbd "C-x C-d")     #'delete-window)
-(define-key global-map (kbd "C-x x")       #'copy-to-register)
-(define-key global-map (kbd "C-x g")       #'insert-register)
-(define-key global-map (kbd "C-x p")       (lambda () (interactive) (other-window -1)))
-(define-key global-map (kbd "C-x C-p")     (lambda () (interactive) (other-window -1)))
-(define-key global-map (kbd "C-x n")       #'other-window)
-(define-key global-map (kbd "C-x o")       #'other-window)
-(define-key global-map (kbd "C-c w")       #'where-is)
-(define-key global-map (kbd "C-c C-w")     #'compare-windows)
-(define-key global-map (kbd "C-c C-y")     #'dcjava/wacapps-intelligently-open-file)
-(define-key global-map (kbd "C-c ~")       #'dc-edit/revert-buffer-unconditionally)
-(define-key global-map (kbd "C-x ~")       #'dc-edit/toggle-buffer-modified)
-(define-key global-map (kbd "C-x C-g")     #'auto-fill-mode)
-(define-key global-map (kbd "C-x C-e")     #'dc-smart-compile)
-(define-key global-map (kbd "C-x E")       #'dc-smart-compile-run)
-(define-key global-map (kbd "C-x e")       #'kmacro-end-and-call-macro)
-(define-key global-map (kbd "ESC g")       #'goto-line)
-(define-key global-map (kbd "ESC C-y")     #'yank-pop)
-(define-key global-map (kbd "ESC C-h")     #'backward-kill-word)
-(define-key global-map (kbd "C-x C-n")     #'next-error)
-(define-key global-map (kbd "ESC SPC")     #'set-mark-command)
-(define-key global-map (kbd "C-c k")       #'keymap-global-set)
-(define-key global-map (kbd "C-x d")       #'dino-ediff-buffer-against-file)
-(define-key global-map (kbd "C-x &")       #'dc-edit/urlencode-region)
-(define-key global-map (kbd "C-<")         #'beginning-of-defun)
-(define-key global-map (kbd "C->")         #'end-of-defun)
-(define-key global-map (kbd "C-c C-x C-c") #'calendar)
-(define-key global-map (kbd "ESC C-\\")    #'help-for-help)
-(define-key global-map (kbd "C-c C-d")     #'delete-trailing-whitespace)
-;;(define-key global-map (kbd "C-c j f")     #'json-pretty-print)
-;;(define-key global-map (kbd "C-c j m")     #'json-minify-region)
-(define-key global-map (kbd "C-x c")     #'multiple-cursors-mode)
-(define-key global-map (kbd "<f2> SPC")    #'bm-toggle)
-(define-key global-map (kbd "C-c i")       #'dc-edit/indent-line-to-current-column)
-(define-key global-map (kbd "C-c M-w")     #'dc-edit/copy-symbol-at-point)
-(define-key prog-mode-map (kbd "C-c C-c")  #'comment-region)
+(defun dino/other-window-prev ()
+  "Select the previous window."
+  (interactive)
+  (other-window -1))
+
+(bind-keys
+ ("C-x 7"       . dc-utils/toggle-frame-split)
+ ("C-x C-b"     . ibuffer) ; instead of buffer-list
+ ("C-x 1"       . delete-other-windows)
+ ("C-x |"       . align-regexp)
+ ("C-x ?"       . describe-text-properties)
+ ("C-x w"       . dc-edit/fixup-linefeeds)
+ ("C-c u"       . dc-edit/insert-uuid)
+ ("C-c f"       . dc-edit/insert-filename)
+ ("C-c C-l"     . lorem-ipsum)
+ ("C-c b"       . dc-edit/base64-insert-file)
+ ("C-c 1"       . just-one-space)
+ ("C-c s"       . search-forward-regexp)
+ ("C-c C-s"     . magit-status)
+ ("C-c y"       . display-line-numbers-mode)
+ ("C-c q"       . query-replace)
+ ("C-c c"       . goto-char)
+ ("C-c r"       . replace-regexp)
+ ("C-x t"       . dc-ts/insert-timeofday)
+ ("C-x C-d"     . delete-window)
+ ("C-x x"       . copy-to-register)
+ ("C-x g"       . insert-register)
+ ("C-x p"       . dino/other-window-prev)
+ ("C-x C-p"     . dino/other-window-prev)
+ ("C-x n"       . other-window)
+ ("C-x o"       . other-window)
+ ("C-c w"       . where-is)
+ ("C-c C-w"     . compare-windows)
+ ("C-c C-y"     . dcjava/wacapps-intelligently-open-file)
+ ("C-c ~"       . dc-edit/revert-buffer-unconditionally)
+ ("C-x ~"       . dc-edit/toggle-buffer-modified)
+ ("C-x C-g"     . auto-fill-mode)
+ ("C-x C-e"     . dc-smart-compile)
+ ("C-x E"       . dc-smart-compile-run)
+ ("C-x e"       . kmacro-end-and-call-macro)
+ ("ESC g"       . goto-line)
+ ("ESC C-y"     . yank-pop)
+ ("ESC C-h"     . backward-kill-word)
+ ("C-x C-n"     . next-error)
+ ("ESC SPC"     . set-mark-command)
+ ("C-c k"       . keymap-global-set)
+ ("C-x d"       . dino-ediff-buffer-against-file)
+ ("C-x &"       . dc-edit/urlencode-region)
+ ("C-<"         . beginning-of-defun)
+ ("C->"         . end-of-defun)
+ ("C-c C-x C-c" . calendar)
+ ("ESC C-\\"    . help-for-help)
+ ("C-c C-d"     . delete-trailing-whitespace)
+ ;;("C-c j f"     . json-pretty-print)
+ ;;("C-c j m"     . json-minify-region)
+ ("C-x c"       . multiple-cursors-mode)
+ ("<f2> SPC"    . bm-toggle)
+ ("C-c i"       . dc-edit/indent-line-to-current-column)
+ ("C-c M-w"     . dc-edit/copy-symbol-at-point))
+
+(bind-keys :map prog-mode-map
+           ("C-c C-c" . comment-region))
 
 ;; To see what key bindings exist, across all keymaps, for a prefix:
 ;; (describe-bindings (kbd  "C-c"))
 
 ;; unicode helpers
 ;; C-x 8 RET to get prompted for the code point in hex.
-(define-key key-translation-map (kbd "\C-x 8 i") (kbd "∞")) ;; infinity - 221E
-(define-key key-translation-map (kbd "\C-x 8 y") (kbd "λ")) ;; lambda - 03BB
-(define-key key-translation-map (kbd "\C-x 8 a") (kbd "α")) ;; alpha - 03B1
-(define-key key-translation-map (kbd "\C-x 8 b") (kbd "β")) ;; beta - 03B2
-(define-key key-translation-map (kbd "\C-x 8 d") (kbd "δ")) ;; delta - 03B4
-(define-key key-translation-map (kbd "\C-x 8 m") (kbd "µ")) ;; mu / micro - 00B5 / 03BC
-(define-key key-translation-map (kbd "\C-x 8 e") (kbd "ε")) ;; epsilon - 03B5
-(define-key key-translation-map (kbd "\C-x 8 p") (kbd "π")) ;; pi - 03C0
-(define-key key-translation-map (kbd "\C-x 8 >") (kbd "»")) ;; right double arrow - 0BB
-(define-key key-translation-map (kbd "\C-x 8 <") (kbd "«")) ;; left double arrow - 0AB
-(define-key key-translation-map (kbd "\C-x 8 t") (kbd "∴")) ;; therefore - &#x2234;
-(define-key key-translation-map (kbd "\C-x 8 r") (kbd "→")) ;; right arrow - ??
+(pcase-dolist (`(,key . ,char)
+               '(("C-x 8 i" . "∞") ;; infinity - 221E
+                 ("C-x 8 y" . "λ") ;; lambda - 03BB
+                 ("C-x 8 a" . "α") ;; alpha - 03B1
+                 ("C-x 8 b" . "β") ;; beta - 03B2
+                 ("C-x 8 d" . "δ") ;; delta - 03B4
+                 ("C-x 8 m" . "µ") ;; mu / micro - 00B5 / 03BC
+                 ("C-x 8 e" . "ε") ;; epsilon - 03B5
+                 ("C-x 8 p" . "π") ;; pi - 03C0
+                 ("C-x 8 >" . "»") ;; right double arrow - 0BB
+                 ("C-x 8 <" . "«") ;; left double arrow - 0AB
+                 ("C-x 8 t" . "∴") ;; therefore - &#x2234;
+                 ("C-x 8 r" . "→"))) ;; right arrow - ??
+  (keymap-set key-translation-map key char))
 
 (setq debug-on-error nil)
 
