@@ -35,13 +35,16 @@
 
 ;;; Code:
 
-(require 'js nil t) ; require js-mode, but don't fail if not found
+(defgroup peggy nil
+  "Major mode for editing Peggy.js grammar files."
+  :group 'languages)
 
 (defvar peggy-mode-syntax-table
   (let ((table (make-syntax-table)))
-    ;; C++ style comments "//"
-    (modify-syntax-entry ?/ ". 1" table)
-    (modify-syntax-entry ?\n ">" table)
+    ;; C++ style "//" and C style "/* ... */" comments
+    (modify-syntax-entry ?/ ". 124b" table)
+    (modify-syntax-entry ?* ". 23" table)
+    (modify-syntax-entry ?\n "> b" table)
 
     ;; String literal delimiter - in an undelimited char range, not quotes
     ;;(modify-syntax-entry ?\" "\"" table)
@@ -64,18 +67,6 @@
     table)
   "Syntax table for `peggy-mode`.")
 
-
-(defun peggy--fontify-js-region (start end)
-  "Fontify region from START to END with JS syntax."
-  (let ((js-keywords (when (boundp 'js--font-lock-keywords-1)
-                       js--font-lock-keywords-1)))
-    (when js-keywords
-      (font-lock-fontify-region start end js-keywords))))
-
-(defface peggy-js-block-face
-  '((t :inherit font-lock-doc-face))
-  "Face for JS blocks in peggy-mode. Do I need this?"
-  :group 'peggy)
 
 (defface peggy-pattern-face
   '((t :inherit font-lock-builtin-face))
@@ -161,9 +152,6 @@
 
 (defvar peggy-mode-font-lock-keywords
   (list
-   ;; Comments
-   '("//.*" 0 'font-lock-comment-face t)
-
    ;; double-curly BEGIN or END blocks
    '("^\\({{\\|}}\\)\\s-*$"  1 'peggy-block-delimiter-face t)
 
@@ -239,7 +227,7 @@
      (2 font-lock-function-name-face)
      ;; Anchored Matcher for fn arguments
      ("\\([a-zA-Z_][a-zA-Z0-9_]*\\)"
-      (goto-char (match-beginning 3))
+      (progn (goto-char (match-beginning 3)) (match-end 3))
       (goto-char (match-end 3))
       (0 font-lock-variable-name-face)
       ))
@@ -343,7 +331,8 @@
   (setq-local comment-start-skip "\\s-*//+ *"))
 
 ;;;###autoload
-(add-to-list 'auto-mode-alist '("\\.pegjs\\'" . peggy-mode))
+(unless (assoc "\\.pegjs\\'" auto-mode-alist)
+  (add-to-list 'auto-mode-alist '("\\.pegjs\\'" . peggy-mode)))
 
 (provide 'peggy-mode)
 

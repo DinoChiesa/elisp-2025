@@ -299,7 +299,7 @@
   ;; this allows font-locking etc in the JS blocks in a pegjs file
   :ensure t
   :defer t
-  :mode ("\.pegjs$" . poly-peggy-mode)
+  :mode ("\\.pegjs\\'" . poly-peggy-mode)
   :config
   (setq polymode-prefix-key (kbd "C-c n")))
 
