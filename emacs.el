@@ -17,6 +17,7 @@
 ;;
 
 (add-to-list 'load-path "~/elisp")
+(setq load-prefer-newer t)
 
 ;; Set the load-path for all packages installed by package. Some of the
 ;; package-installed versions over builtin versions, if they are updated more

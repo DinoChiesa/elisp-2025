@@ -255,6 +255,22 @@ report what would be deleted without removing anything."
   (add-hook 'after-make-frame-functions #'dc-utils--update-os-window-title)
   (add-hook 'suspend-resume-hook #'dc-utils--update-os-window-title))
 
+(defun dc-utils/delete-stale-elc-files (&optional dir)
+  "Delete stale .elc files under DIR (defaults to \"~/elisp\").
+An .elc file is considered stale when its corresponding .el source exists
+and has a newer modification time."
+  (interactive "DDirectory: ")
+  (let ((target-dir (or dir "~/elisp"))
+        (deleted 0))
+    (dolist (elc (directory-files-recursively target-dir "\\.elc\\'"))
+      (let ((el (concat (file-name-sans-extension elc) ".el")))
+        (when (and (file-exists-p el)
+                   (file-newer-than-file-p el elc))
+          (delete-file elc)
+          (setq deleted (1+ deleted)))))
+    (message "Deleted %d stale .elc %s in %s"
+             deleted (if (= deleted 1) "file" "files") target-dir)))
+
 (provide 'dc-utils)
 
 ;;; dc-utils.el ends here
