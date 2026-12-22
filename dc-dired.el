@@ -454,11 +454,16 @@ typing M-n ."
 
 ;;; Remote SCP
 
-(defvar dc-dired-cloudtop-base "/scp:cloudtop:/usr/local/google/home/dchiesa/"
-  "Base TRAMP path for Cloudtop. Uses the scp method so large files go out-of-band.")
+(defcustom dc-dired-remote-base nil
+  "Default remote TRAMP base path for `dc-dired/scp-other-side'.
+When non-nil (for example \"/scp:host:/home/user/\"), used as the fallback
+destination when copying from a local Dired buffer with no remote Dired
+buffer visible in another window."
+  :type '(choice (const :tag "None" nil) string)
+  :group 'dired)
 
-(defvar dc-dired-cloudtop-history nil
-  "History list of recent Cloudtop destination paths (max 5).")
+(defvar dc-dired-remote-history nil
+  "History list of recent remote destination paths (max 5).")
 
 (defvar dc-dired-local-base "~/Downloads/"
   "Default local destination when copying from a remote dired buffer.")
@@ -506,55 +511,58 @@ The destination paths, transformed by FORMAT-PATH, go on the kill ring."
              (if src-is-remote
                  (not (file-remote-p dir))
                (file-remote-p dir)))))
-         (default-dest (or other-dired-dir (car history) base))
-         (target-dir
-          (progn
-            (when (and (file-remote-p default-dest)
-                       (not (file-remote-p default-dest nil t)))
-              (message "Connecting to %s..." (file-remote-p default-dest 'host))
-              (ignore (file-directory-p default-dest)))
-            (let ((file-name-history history)
-                  (default-directory default-dest))
-              (read-directory-name
-               (format prompt (length files))
-               ;;dc-dired-cloudtop-base
-               default-dest
-               default-dest
-               t))))
-         (expanded-target (file-name-as-directory (expand-file-name target-dir base)))
-         copied-paths)
+         (default-dest (or other-dired-dir (car history) base)))
+    (unless default-dest
+      (user-error "No remote destination configured (set `dc-dired-remote-base')"))
+    (let* ((target-dir
+            (progn
+              (when (and (file-remote-p default-dest)
+                         (not (file-remote-p default-dest nil t)))
+                (message "Connecting to %s..." (file-remote-p default-dest 'host))
+                (ignore (file-directory-p default-dest)))
+              (let ((file-name-history history)
+                    (default-directory default-dest))
+                (read-directory-name
+                 (format prompt (length files))
+                 default-dest
+                 default-dest
+                 t))))
+           (expanded-target
+            (file-name-as-directory (expand-file-name target-dir (or base default-dest))))
+           copied-paths)
 
-    ;; Cache destination: deduplicate and keep only the 5 most recent
-    (set history-var
-         (seq-take (cons expanded-target (delete expanded-target history)) 5))
+      ;; Cache destination: deduplicate and keep only the 5 most recent
+      (set history-var
+           (seq-take (cons expanded-target (delete expanded-target history)) 5))
 
-    (dolist (file files)
-      (let* ((filename (file-name-nondirectory file))
-             (dest (expand-file-name filename expanded-target))
-             (is-dir (file-directory-p file))
-             (confirm-prompt (if is-dir
-                                 (format "%s exists; merge into it? " dest)
-                               (format "File %s already exists; overwrite? " dest))))
-        (when (or (not (file-exists-p dest))
-                  (y-or-n-p confirm-prompt))
-          (message "Copying %s to %s..." filename expanded-target)
-          (dc-dired--run-scp file expanded-target)
-          (message "Copying %s to %s...done" filename expanded-target)
-          (push (funcall format-path dest) copied-paths))))
+      (dolist (file files)
+        (let* ((filename (file-name-nondirectory file))
+               (dest (expand-file-name filename expanded-target))
+               (is-dir (file-directory-p file))
+               (confirm-prompt (if is-dir
+                                   (format "%s exists; merge into it? " dest)
+                                 (format "File %s already exists; overwrite? " dest))))
+          (when (or (not (file-exists-p dest))
+                    (y-or-n-p confirm-prompt))
+            (message "Copying %s to %s..." filename expanded-target)
+            (dc-dired--run-scp file expanded-target)
+            (message "Copying %s to %s...done" filename expanded-target)
+            (push (funcall format-path dest) copied-paths))))
 
-    ;; Copy to kill-ring and system clipboard
-    (when copied-paths
-      (kill-new (string-join (nreverse copied-paths) "\n"))
-      (when other-dired-dir
-        (dolist (buf (dc-dired--other-visible-dired-buffers))
-          (with-current-buffer buf
-            (when (equal (file-name-as-directory (expand-file-name default-directory))
-                         expanded-target)
-              (revert-buffer))))))))
+      ;; Copy to kill-ring and system clipboard
+      (when copied-paths
+        (kill-new (string-join (nreverse copied-paths) "\n"))
+        (when other-dired-dir
+          (dolist (buf (dc-dired--other-visible-dired-buffers))
+            (with-current-buffer buf
+              (when (equal (file-name-as-directory (expand-file-name default-directory))
+                           expanded-target)
+                (revert-buffer)))))))))
 
 (defun dc-dired/scp-other-side ()
   "Copy the current file (or marked files) to the other side.
-From a local dired buffer, copy to a directory on Cloudtop.
+From a local dired buffer, copy to a remote directory (another visible
+remote dired window, recent history, or `dc-dired-remote-base').
 From a remote (TRAMP) dired buffer, copy to a local directory."
   (interactive)
   (let ((files (dired-get-marked-files nil current-prefix-arg)))
@@ -564,12 +572,13 @@ From a remote (TRAMP) dired buffer, copy to a local directory."
          dc-dired-local-base 'dc-dired-local-history
          #'abbreviate-file-name)
       (dc-dired--copy-files-to
-       files "SCP %d file(s) to Cloudtop: "
-       dc-dired-cloudtop-base 'dc-dired-cloudtop-history
-       ;; Strip `dc-dired-cloudtop-base' and prepend "~/", or fall back to remote localname
+       files "SCP %d file(s) to remote: "
+       dc-dired-remote-base 'dc-dired-remote-history
+       ;; Strip `dc-dired-remote-base' and prepend "~/", or fall back to remote localname
        (lambda (dest)
-         (if (string-prefix-p dc-dired-cloudtop-base dest)
-             (concat "~/" (file-relative-name dest dc-dired-cloudtop-base))
+         (if (and dc-dired-remote-base
+                  (string-prefix-p dc-dired-remote-base dest))
+             (concat "~/" (file-relative-name dest dc-dired-remote-base))
            (or (file-remote-p dest 'localname) dest)))))))
 
 (provide 'dc-dired)

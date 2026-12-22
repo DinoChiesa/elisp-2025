@@ -1234,6 +1234,18 @@
       (goto-char 2)
       (should-error (dc-edit/copy-symbol-at-point) :type 'user-error))))
 
+(ert-deftest dc-test/dired-scp-requires-remote-dest ()
+  "Signals user-error when copying from local Dired with no remote base or window."
+  (let ((dc-dired-remote-base nil)
+        (dc-dired-remote-history nil)
+        (default-directory "/tmp/"))
+    (cl-letf (((symbol-function 'dc-dired--other-window-dired-dir) (lambda (_) nil)))
+      (should-error
+       (dc-dired--copy-files-to '("/tmp/foo.txt") "SCP %d: "
+                                dc-dired-remote-base 'dc-dired-remote-history
+                                #'identity)
+       :type 'user-error))))
+
 (provide 'tests-for-local-elisp)
 
 ;;; tests-for-local-elisp.el ends here

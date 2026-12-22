@@ -45,7 +45,9 @@
 
 (defun dino-is-work-system ()
   "returns non-nil if the system is a work system"
-  (member (system-name) '("dpchiesa.c.googlers.com" "dchiesa35")))
+  (member (system-name) '("dpchiesa.c.googlers.com"
+                          "dchiesa-mac.roam.internal"
+                          "dchiesa35")))
 
 (when (and (dino-is-work-system) (not (eq system-type 'windows-nt)))
   (require 'google)
@@ -2569,7 +2571,10 @@ more information."
   ;; eliminate the gid in dired when using ls-lisp (eg, on windows)
   (setq ls-lisp-verbosity '(links uid))
   (keymap-set dired-mode-map "C-c C-s"
-              (if (dino-is-work-system) #'g4-status-or-magit #'magit-status)))
+              (if (dino-is-work-system) #'g4-status-or-magit #'magit-status))
+  (when (and (dino-is-work-system)
+             (not (string= (system-name) "dpchiesa.c.googlers.com")))
+    (setq dc-dired-remote-base "/scp:cloudtop:/usr/local/google/home/dchiesa/")))
 
 (use-package dired-narrow
   :ensure t
