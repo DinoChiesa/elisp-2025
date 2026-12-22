@@ -155,8 +155,9 @@ method of authenticating is a Bad Idea in general."
                         (buffer-substring-no-properties (car bounds) (cdr bounds))
                         "[^[:alnum:]]+" "[^[:alnum:]]+"))
              (ticket-id (s-chop-prefixes '("b/" "b") raw-text)))
-        (unless (string-empty-p ticket-id)
-          (browse-url (concat "https://b.corp.google.com/issues/" ticket-id)))))))
+        (if (string-match-p "\\`[0-9]+\\'" ticket-id)
+            (browse-url (concat "https://b.corp.google.com/issues/" ticket-id))
+          (message "Not a Buganizer ticket ID: %s" raw-text))))))
 
 (defun dc-cloud/pkce-s256-code-challenge (verifier)
   "Generate a S256 code challenge from a given VERIFIER: produce

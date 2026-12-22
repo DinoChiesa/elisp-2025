@@ -432,7 +432,8 @@
                       ("b/12345" 5 "https://b.corp.google.com/issues/12345")
                       ("(b/67890)," 3 "https://b.corp.google.com/issues/67890")
                       ("b54321" 1 "https://b.corp.google.com/issues/54321")
-                      ("99999" 2 "https://b.corp.google.com/issues/99999")))
+                      ("99999" 2 "https://b.corp.google.com/issues/99999")
+                      ("banana" 1 nil)))
         (setq opened nil)
         (with-temp-buffer
           (insert (nth 0 case))
