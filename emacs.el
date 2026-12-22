@@ -267,7 +267,14 @@
 (use-package dc-xml
   :load-path "~/elisp"
   :pin manual
-  :defer t
+  :after nxml-mode
+  :commands (dc-xml/pretty-print-buffer
+             dc-xml/pretty-print-region
+             dc-xml/comment-region
+             dc-xml/escape-html-in-region
+             dc-xml/unescape-html-in-region
+             dc-xml/unescape-xml-in-region
+             dc-xml/nxml-where)
   :config
   (dc-xml/setup-comment-advice))
 
@@ -564,12 +571,11 @@
   :if (file-exists-p "~/elisp/rego-mode.el")
   :load-path "~/elisp"
   ;;:init
-  :hook dino-rego-mode-fn
+  :hook (rego-mode . dino-rego-mode-fn)
   :pin manual
   :defer t
   :commands (rego-repl-show rego-mode)
   :config
-  (add-hook 'rego-mode-hook #'dino-rego-mode-fn)
   (when (boundp 'apheleia-formatters)
     (setf (alist-get 'opa-fmt apheleia-formatters) '("opa" "fmt"))
     (setf (alist-get 'rego-mode apheleia-mode-alist) 'opa-fmt)) )
@@ -4440,7 +4446,7 @@ counteracts that. "
 
 (eval-after-load "compile"
   '(progn
-    (setq compilation-scroll-output "first-error")
+    (setq compilation-scroll-output 'first-error)
     ;;(setq-default compile-command (concat nmake.exe " "))
     (setq-default compile-command "make ")
     ))
@@ -4941,7 +4947,7 @@ Enable `recentf-mode' if it isn't already."
 ;;
 ;; Try  M-x list-coding-systems   ... to see a list
 ;;
-(if (boundp 'utf-8-auto)
+(if (coding-system-p 'utf-8-auto)
     (prefer-coding-system 'utf-8-auto)) ;; unicode
 
 (setq electric-pair-pairs '(
