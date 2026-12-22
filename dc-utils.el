@@ -18,18 +18,26 @@
 (defvar view-mode-map)
 (declare-function package--removable-packages "package" ())
 
+;;; Frame & Buffer Helpers
+
 (defun dc-utils/toggle-frame-split ()
   "If the frame is split vertically, split it horizontally or vice versa.
 This works only when the frame is split into exactly two windows."
   (interactive)
   (unless (= (length (window-list)) 2)
     (error "Can toggle only if the frame is split in two"))
-  (let ((split-vertically-p (window-combined-p)))
+  (let ((split-vertically-p (window-combined-p))
+        (this-buf (window-buffer))
+        (this-start (window-start))
+        (this-point (window-point)))
     (delete-window)
-    (if split-vertically-p
-        (split-window-horizontally)
-      (split-window-vertically))
-    (switch-to-buffer nil)))
+    (let ((new-win (if split-vertically-p
+                       (split-window-horizontally)
+                     (split-window-vertically))))
+      (set-window-buffer new-win this-buf)
+      (set-window-start new-win this-start)
+      (set-window-point new-win this-point)
+      (select-window new-win))))
 
 (defun dc-utils/resize-big ()
   "Quick resize to 128x68."
@@ -48,18 +56,20 @@ This works only when the frame is split into exactly two windows."
     (cond
      ((not filename)
       (message "Buffer '%s' is not visiting a file!" name))
-     ((get-buffer new-buf-name)
+     ((and (get-buffer new-buf-name)
+           (not (eq (get-buffer new-buf-name) (current-buffer))))
       (message "A buffer named '%s' already exists!" new-buf-name))
      (t
       (rename-file filename new-path 1)
-      (set-visited-file-name new-path t t)
-      (set-buffer-modified-p nil)))))
+      (set-visited-file-name new-path t t)))))
 
 (defun dc-utils--find-file-with-line-number (original-fn &rest args)
   "Advice for `find-file'. Parses filenames like file.js:14:10."
   (save-match-data
     (let* ((path (nth 0 args))
-           (match (and path (string-match "^\\(.*?\\):\\([0-9]+\\):?\\([0-9]*\\)$" path)))
+           (match (and (stringp path)
+                       (not (file-exists-p path))
+                       (string-match "^\\(.*?\\):\\([0-9]+\\):?\\([0-9]*\\)$" path)))
            (line-no (and match
                          (match-string 2 path)
                          (string-to-number (match-string 2 path))))
@@ -76,17 +86,23 @@ This works only when the frame is split into exactly two windows."
             (goto-char (point-min))
             (forward-line (1- line-no))
             (when (> col-no 0)
-              (forward-char (1- col-no)))))
+              (goto-char (min (+ (line-beginning-position) (1- col-no))
+                              (line-end-position))))))
         result))))
 
 (defun dc-utils/setup-find-file-advice ()
   "Enable line-number parsing advice on `find-file'."
   (advice-add 'find-file :around #'dc-utils--find-file-with-line-number))
 
+;;; Project Scaffolding
+
 (defun dc-utils/jshintrc-find ()
   "Return the directory containing the nearest .jshintrc file, or nil."
   (interactive)
-  (locate-dominating-file default-directory ".jshintrc"))
+  (let ((dir (locate-dominating-file default-directory ".jshintrc")))
+    (when (called-interactively-p 'interactive)
+      (message "%s" (or dir "No .jshintrc found")))
+    dir))
 
 (defun dc-utils/jshintrc-get-or-create ()
   "Create a .jshintrc file in the current working directory if one does not exist."
@@ -101,6 +117,8 @@ This works only when the frame is split into exactly two windows."
   (unless (file-exists-p ".gitignore")
     (with-temp-file ".gitignore"
       (insert "**/#*.*#\n**/*.*~\n**/#*#\n**/*~\n\n**/target/\n**/*.class\n\n**/node_modules/\n\n.env\n\n.venv/\n\n__pycache__/\n*.pyc\n*.pyo\n*.pyd\n\nNOT-USED/\n"))))
+
+;;; Package Management
 
 (defun dc-utils/show-packages-considered-removable ()
   "Display packages that `package' considers removable."
@@ -165,19 +183,23 @@ report what would be deleted without removing anything."
         (when (called-interactively-p 'interactive)
           (message "No stale packages found. Everything is up to date.")))))))
 
-(defun dc-utils/display-full-year-calendar ()
+;;; Calendar & Terminal Title
+
+(defun dc-utils/display-full-year-calendar (&optional _arg)
   "Run python script to generate full year calendar and display with ANSI colors."
-  (interactive)
+  (interactive "P")
   (let* ((buf-name "*Yearly Calendar*")
-         (home-dir (replace-regexp-in-string "\\\\" "/" (getenv "HOME")))
-         (script-path (concat home-dir "/bin/cal"))
+         (script-path (expand-file-name "~/bin/cal"))
          (python (or (executable-find "python") (executable-find "python3")))
-         (calendar-output (if (and python (file-exists-p script-path))
-                              (with-temp-buffer
-                                (call-process python nil t nil script-path "-6")
-                                (buffer-string))
-                            "")))
-    (when (string-empty-p calendar-output)
+         (calendar-output
+          (when (and python (file-exists-p script-path))
+            (with-temp-buffer
+              (let ((exit-code (call-process python nil t nil script-path "-6")))
+                (unless (zerop exit-code)
+                  (user-error "Calendar script failed (exit %d): %s"
+                              exit-code (string-trim (buffer-string))))
+                (buffer-string))))))
+    (when (or (null calendar-output) (string-empty-p calendar-output))
       (user-error "Cannot find calendar script at %s" script-path))
     (with-current-buffer (get-buffer-create buf-name)
       (let ((inhibit-read-only t))
@@ -197,7 +219,6 @@ report what would be deleted without removing anything."
         (setq-local show-trailing-whitespace nil)
         (setq buffer-read-only t)
         (view-mode 1)
-        (local-set-key (kbd "g") #'dc-utils/display-full-year-calendar)
         (setq-local minor-mode-overriding-map-alist
                     `((view-mode . ,(let ((map (make-sparse-keymap)))
                                       (set-keymap-parent map view-mode-map)
@@ -221,7 +242,7 @@ report what would be deleted without removing anything."
   (unless (display-graphic-p frame)
     (when-let* ((sysname-parts (string-split (system-name) "\\."))
                 (sysname
-                 (if (and (eq (length sysname-parts) 4)
+                 (if (and (= (length sysname-parts) 4)
                           (string= (nth 2 sysname-parts) "googlers"))
                      "cloudtop"
                    (system-name)))

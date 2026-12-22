@@ -329,6 +329,10 @@
         (should (equal captured-path "c:/foo/bar.js"))
         (should (= (line-number-at-pos) 3))
         (should (= (current-column) 4))
+        ;; Out-of-range column clamps to end of target line
+        (dc-utils--find-file-with-line-number fake-find "c:/foo/bar.js:2:999")
+        (should (= (line-number-at-pos) 2))
+        (should (= (current-column) 5))
         (dc-utils--find-file-with-line-number fake-find "c:/foo/bar.el")
         (should (equal captured-path "c:/foo/bar.el"))))))
 
