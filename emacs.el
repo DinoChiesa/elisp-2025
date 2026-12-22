@@ -2649,7 +2649,6 @@ more information."
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; C mode  (common)
 
-(require 'dtrt-indent)
 (defun dino-c-mode-common-hook-fn ()
   (cond
    (window-system
@@ -2666,7 +2665,6 @@ more information."
     (keymap-local-set "C-c C-w"  #'compare-windows)
 
     ;;(hl-line-mode 1)
-    (dtrt-indent-mode t)
     ;; ;; allow fill-paragraph to work on xml code doc
     ;; (make-local-variable 'paragraph-separate)
 
