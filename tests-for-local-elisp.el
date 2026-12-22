@@ -38,6 +38,7 @@
 (require 'auto-insert-plus)
 (require 'dc-g3)
 (require 'dc-magit-gerrit)
+(require 'salted)
 
 ;;; dc-paths tests
 
@@ -947,6 +948,56 @@
                  "641358"))
   (should-error (dc-mg--extract-change-num "not-a-change") :type 'user-error)
   (should-error (dc-mg--extract-change-num nil) :type 'user-error))
+
+;;; salted tests
+
+(ert-deftest dc-test/salted-utility-path ()
+  "Signals user-error when salted--salt-file-utility is nil or missing."
+  (let ((salted--salt-file-utility nil))
+    (should-error (salted--utility-path) :type 'user-error))
+  (let ((salted--salt-file-utility "/nonexistent/path/to/salt_file"))
+    (should-error (salted--utility-path) :type 'user-error)))
+
+(ert-deftest dc-test/salted-write-contents-preserves-buffer ()
+  "Encrypts to disk without mutating live buffer text or mixing stderr."
+  (let ((tmp (make-temp-file "dc-test-salted-" nil ".salted")))
+    (unwind-protect
+        (with-temp-buffer
+          (setq buffer-file-name tmp)
+          (setq-local salted--salt-file-passphrase "secret")
+          (insert "café — secret text\n")
+          (cl-letf (((symbol-function 'salted--utility-path)
+                     (lambda () "/fake/salt_file"))
+                    ((symbol-function 'call-process-region)
+                     (lambda (_start _end _prog _del dest _disp &rest _args)
+                       (let ((out-buf (car dest))
+                             (err-file (cadr dest)))
+                         (with-current-buffer out-buf
+                           (insert "CIPHERTEXT"))
+                         (with-temp-file err-file
+                           (insert "harmless stderr warning\n"))
+                         0))))
+            (should (eq (salted--write-contents) t))
+            (should (equal (buffer-string) "café — secret text\n"))
+            (should-not (buffer-modified-p))
+            (with-temp-buffer
+              (insert-file-contents-literally tmp)
+              (should (equal (buffer-string) "CIPHERTEXT")))))
+      (when (file-exists-p tmp)
+        (delete-file tmp)))))
+
+(ert-deftest dc-test/salted-new-empty-file-mode ()
+  "Entering salted-file-mode on an empty buffer skips decrypt and installs hook."
+  (with-temp-buffer
+    (let ((decrypt-called nil))
+      (cl-letf (((symbol-function 'read-passwd) (lambda (&rest _) "pw"))
+                ((symbol-function 'salted-decrypt-buffer)
+                 (lambda (&rest _) (setq decrypt-called t))))
+        (salted-file-mode)
+        (should-not decrypt-called)
+        (should (equal salted--salt-file-passphrase "pw"))
+        (should backup-inhibited)
+        (should (memq #'salted--write-contents write-contents-functions))))))
 
 (provide 'tests-for-local-elisp)
 

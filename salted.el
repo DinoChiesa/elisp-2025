@@ -22,9 +22,7 @@
 ;;
 ;;     (require 'salted)
 ;;     (setq salted--salt-file-utility "~/location/of/salt_file")
-;;     (setq auto-mode-alist
-;;         (append
-;;          '(("\\.salted\\'" . salted-file-mode))))
+;;     (add-to-list 'auto-mode-alist '("\\.salted\\'" . salted-file-mode))
 ;;
 ;; or:
 ;;    (use-package salted
@@ -36,9 +34,7 @@
 ;;             (if (eq system-type 'windows-nt)
 ;;                 "salt_file.exe"
 ;;               "salt_file")))
-;;      (setq auto-mode-alist
-;;            (append
-;;             '(("\\.salted\\'" . salted-file-mode)))))
+;;      (add-to-list 'auto-mode-alist '("\\.salted\\'" . salted-file-mode)))
 ;;
 
 ;; Then just use emacs as normal, to open a file with a .salted extension.
@@ -61,13 +57,10 @@
   (if (eq system-type 'windows-nt)
       "~/bin/salt_file.exe"
     "~/bin/salt_file")
+  "The location of the salt_file utility to encrypt and decrypt.")
 
-  "The location of the salt_file utilty to encrypt and decrypt")
-
-(defvar salted--salt-file-passphrase ""
-  "The passphrase")
-
-(defvar salted--saved-position 0 "the position in the file before saving")
+(defvar-local salted--salt-file-passphrase ""
+  "The passphrase for the current salted buffer.")
 
 ;; (defun salted-decrypt-file (passwd)
 ;;   "decrypt the file"
@@ -76,116 +69,116 @@
 ;;     (call-process-region (point-min) (point-max) salted--salt-file-utility
 ;;                          t t nil "-in" buffer-file-name "-out" "-" "-passphrase" passwd "-decrypt")))
 
-(defun salted--run (passphrase replace-buffer &rest args)
+(defun salted--utility-path ()
+  "Return the expanded path to `salted--salt-file-utility' if executable."
+  (let ((path (and (stringp salted--salt-file-utility)
+                   (not (string-empty-p salted--salt-file-utility))
+                   (expand-file-name salted--salt-file-utility))))
+    (unless (and path (file-executable-p path))
+      (user-error "salt_file utility not found or not executable: %s"
+                  salted--salt-file-utility))
+    path))
+
+(defun salted--run (passphrase mode output-target &rest args)
   "Run `salted--salt-file-utility' on the current buffer with ARGS.
 Passes PASSPHRASE via the SALT_FILE_PASSPHRASE environment variable.
-When REPLACE-BUFFER is non-nil, replaces the current buffer with stdout
-only if the utility exits with status 0."
-  (let* ((source-buf (current-buffer))
-         (source-multibyte enable-multibyte-characters)
-         (coding-system-for-write 'no-conversion)
-         (coding-system-for-read 'no-conversion)
+MODE is either `encrypt' or `decrypt', controlling coding systems.
+OUTPUT-TARGET is `replace' to replace the current buffer with stdout,
+or a file path string to write stdout to that file, only if the utility
+exits with status 0."
+  (let* ((utility (salted--utility-path))
+         (source-buf (current-buffer))
+         (decrypt-p (eq mode 'decrypt))
+         (coding-system-for-write (if decrypt-p 'no-conversion 'utf-8))
+         (coding-system-for-read (if decrypt-p 'utf-8 'no-conversion))
          (process-environment
           (cons (concat "SALT_FILE_PASSPHRASE=" passphrase)
-                process-environment)))
-    (with-temp-buffer
-      (set-buffer-multibyte source-multibyte)
-      (let* ((out-buf (current-buffer))
-             (exit-code
+                process-environment))
+         (err-file (make-temp-file "salted-err-")))
+    (unwind-protect
+        (with-temp-buffer
+          (set-buffer-multibyte decrypt-p)
+          (let* ((out-buf (current-buffer))
+                 (exit-code
+                  (with-current-buffer source-buf
+                    (apply #'call-process-region
+                           (point-min) (point-max)
+                           utility
+                           nil (list out-buf err-file) nil
+                           args))))
+            (unless (zerop exit-code)
+              (let ((err-msg (with-temp-buffer
+                               (insert-file-contents err-file)
+                               (string-trim (buffer-string)))))
+                (when (string-empty-p err-msg)
+                  (setq err-msg (string-trim (buffer-string))))
+                (error "salt_file failed (exit %d): %s" exit-code err-msg)))
+            (cond
+             ((eq output-target 'replace)
               (with-current-buffer source-buf
-                (apply #'call-process-region
-                       (point-min) (point-max)
-                       (expand-file-name salted--salt-file-utility)
-                       nil out-buf nil
-                       args))))
-        (unless (zerop exit-code)
-          (error "salt_file failed (exit %d): %s"
-                 exit-code (string-trim (buffer-string))))
-        (when replace-buffer
-          (with-current-buffer source-buf
-            (erase-buffer)
-            (insert-buffer-substring out-buf)))))))
+                (erase-buffer)
+                (set-buffer-multibyte decrypt-p)
+                (insert-buffer-substring out-buf)))
+             ((stringp output-target)
+              (let ((coding-system-for-write 'no-conversion))
+                (write-region (point-min) (point-max) output-target nil 'silent))))))
+      (when (file-exists-p err-file)
+        (delete-file err-file)))))
 
 (defun salted-decrypt-buffer (&optional passphrase)
-  "decrypt the buffer"
-  (interactive (list (if current-prefix-arg
-                         ;; If a prefix argument is given (e.g., C-u M-x ...),
-                         ;; force prompting for the passphrase interactively.
-                         (read-passwd "passphrase: ")
-                       ;; Otherwise, provide nil as the initial argument.
-                       nil)))
-
-  ;; Check if the passphrase was provided. If not, prompt the user.
+  "Decrypt the current buffer in place using PASSPHRASE."
+  (interactive)
   (unless (stringp passphrase)
     (setq passphrase (read-passwd "passphrase: ")))
-
-  (salted--run passphrase t "-in" "-" "-out" "-" "-decrypt"))
+  (salted--run passphrase 'decrypt 'replace "-in" "-" "-out" "-" "-decrypt"))
 
 (defun salted-encrypt-buffer-to-file (&optional passphrase)
-  "encrypt the buffer"
-  (interactive (list (if current-prefix-arg
-                         ;; If a prefix argument is given (e.g., C-u M-x ...),
-                         ;; force prompting for the passphrase interactively.
-                         (read-passwd "passphrase: ")
-                       ;; Otherwise, provide nil as the initial argument.
-                       nil)))
-
-  ;; Check if the passphrase was provided. If not, prompt the user.
+  "Encrypt the current buffer in place using PASSPHRASE."
+  (interactive)
   (unless (stringp passphrase)
     (setq passphrase (read-passwd "passphrase: ")))
-
-  (message "encrypting to (%s)" buffer-file-name)
-  (salted--run passphrase t "-in" "-" "-out" "-"))
+  (message "encrypting (%s)" (or buffer-file-name (buffer-name)))
+  (salted--run passphrase 'encrypt 'replace "-in" "-" "-out" "-"))
 
 (defun salted-save-buffer-to-new-encrypted-file (&optional passphrase)
-  "save the buffer in encrypted form to a new .salted file"
-  (interactive (list (if current-prefix-arg
-                         ;; If a prefix argument is given (e.g., C-u M-x ...),
-                         ;; force prompting for the passphrase interactively.
-                         (read-passwd "passphrase: ")
-                       ;; Otherwise, provide nil as the initial argument.
-                       nil)))
-
+  "Save the current buffer in encrypted form to a new .salted file."
+  (interactive)
   (let ((file-path (buffer-file-name)))
     (if file-path
         (let ((out-file-path (concat file-path ".salted")))
-
-          ;; Check if the passphrase was provided. If not, prompt the user.
           (unless (stringp passphrase)
             (setq passphrase (read-passwd "passphrase: ")))
-
           (message "encrypting to (%s)" out-file-path)
-          (salted--run passphrase nil "-in" "-" "-out" out-file-path))
+          (salted--run passphrase 'encrypt out-file-path "-in" "-" "-out" "-"))
       (message "buffer is not visiting a file - cannot encrypt"))))
 
-
+(defun salted--write-contents ()
+  "Encrypt the current buffer and write ciphertext to `buffer-file-name'.
+Intended for buffer-local `write-contents-functions' so the live buffer
+and its undo history remain plaintext."
+  (message "encrypting to (%s)" buffer-file-name)
+  (salted--run salted--salt-file-passphrase 'encrypt buffer-file-name
+               "-in" "-" "-out" "-")
+  (set-buffer-modified-p nil)
+  (set-visited-file-modtime)
+  t)
 
 (define-generic-mode 'salted-file-mode
   (list ?#)
   nil nil
-  '(".salted\\'")
+  '("\\.salted\\'")
   (list (lambda ()
           (auto-save-mode -1)
-          (set (make-local-variable 'salted--salt-file-passphrase) (read-passwd "passphrase: "))
-          (set-buffer-file-coding-system 'no-conversion t)
-          (salted-decrypt-buffer salted--salt-file-passphrase)
+          (setq-local backup-inhibited t)
+          (setq-local salted--salt-file-passphrase (read-passwd "passphrase: "))
+          (unless (zerop (buffer-size))
+            (salted-decrypt-buffer salted--salt-file-passphrase))
           (goto-char (point-min))
-          (set (make-local-variable 'salted--saved-position) (point))
           (set-buffer-modified-p nil)
-
-          (add-hook 'before-save-hook
+          (add-hook 'write-contents-functions #'salted--write-contents nil t)
+          (add-hook 'kill-buffer-hook
                     (lambda ()
-                      (setq salted--saved-position (point))
-                      (salted-encrypt-buffer-to-file salted--salt-file-passphrase))
-                    nil t)
-
-          (add-hook 'after-save-hook
-                    (lambda ()
-                      ;;(salted-decrypt-file salted--salt-file-passphrase)
-                      (salted-decrypt-buffer salted--salt-file-passphrase)
-                      (goto-char salted--saved-position)
-                      (set-buffer-modified-p nil)
-                      (auto-save-mode -1))
+                      (setq salted--salt-file-passphrase nil))
                     nil t)))
   "Mode for salted encrypted files")
 
