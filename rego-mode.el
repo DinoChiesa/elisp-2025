@@ -6,7 +6,7 @@
 ;; Maintainer: Sibi Prabakaran <sibi@psibi.in>
 ;; Keywords: languages
 ;; Version: 20250228
-;; Package-Requires: ((emacs "24.4") (reformatter "0.3"))
+;; Package-Requires: ((emacs "24.4"))
 ;; URL: https://github.com/psibi/rego-mode
 
 ;; This file is not part of GNU Emacs.
@@ -69,8 +69,8 @@
 ;; define several category of keywords
 (defvar rego-mode-keywords (regexp-opt '("default" "not" "package" "import" "as" "with" "else" "some" "in" "every" "if" "contains") 'symbols))
 (defconst rego-mode-constants (regexp-opt '("true" "false" "null") 'symbols))
-(defconst rego-mode-numerals "\\_<[+\\-][1-9]+\\_>")
-(defconst rego-mode-doubles "\\_<[+\\-]?[0-9]+\\.[0-9]+\\_>")
+(defconst rego-mode-numerals "\\_<[+-]?[0-9]+\\_>")
+(defconst rego-mode-doubles "\\_<[+-]?[0-9]+\\.[0-9]+\\_>")
 (defconst rego-mode-operators (regexp-opt '("==" "!=" "<" ">" "<=" ">=" "+" "-" "*" "/" "&" "|" "=" ":=")))
 (defconst rego-mode-variables "\\([a-zA-Z][][a-zA-Z0-9_]*\\)[[:space:]]*= ")
 (defconst rego-mode-restricted-variables "\\([a-zA-Z][a-zA-Z0-9_]*\\)[[:space:]]*:= ")
@@ -78,14 +78,15 @@
 (defconst rego-mode-expr-call "\\([a-zA-Z][a-zA-Z0-9_]*\\)(")
 
 (defconst rego-mode-font-lock-keywords
-  `( ;; Variables
-    (,rego-mode-expr-call . (1 font-lock-function-name-face))
+  `( ;; Keywords first so Rego v1 words like `if' and `contains' are not
+     ;; swallowed by `rego-mode-rule-head'.
+    (,rego-mode-keywords . font-lock-keyword-face)
     (,rego-mode-constants . font-lock-constant-face)
+    (,rego-mode-expr-call . (1 font-lock-function-name-face))
     (,rego-mode-operators . font-lock-builtin-face)
     (,rego-mode-variables . (1 font-lock-variable-name-face))
     (,rego-mode-restricted-variables . (1 font-lock-variable-name-face))
     (,rego-mode-rule-head . (1 font-lock-variable-name-face))
-    (,rego-mode-keywords . font-lock-keyword-face)
     (,rego-mode-doubles . font-lock-constant-face)
     (,rego-mode-numerals . font-lock-constant-face)))
 
@@ -118,8 +119,9 @@
   :group 'rego
   :keymap rego-mode-map
   :syntax-table rego-mode-syntax-table
-  (setq font-lock-defaults '(rego-mode-font-lock-keywords))
+  (setq-local font-lock-defaults '(rego-mode-font-lock-keywords))
   (setq-local comment-start "# ")
+  (setq-local comment-start-skip "# *")
   (setq-local comment-end "")
 
   ;; 20250301-2210
@@ -139,8 +141,8 @@ Should be opa or the complete path to your opa executable,
   :safe 'stringp)
 
 (defcustom rego-format-arguments '("fmt")
-  "Provide a list of arguments for the formatter e.g. '(\"--ascii\")."
-  :type 'list
+  "List of arguments for the formatter, e.g. \\='(\"--ascii\")."
+  :type '(repeat string)
   :group 'rego
   :safe 'listp)
 
@@ -158,8 +160,8 @@ Should be opa or the complete path to your opa executable,
   :safe 'stringp)
 
 (defcustom rego-repl-arguments '("run")
-  "Provide a list of arguments for the formatter e.g. '(\"--ascii\")."
-  :type 'list
+  "List of arguments passed to the Rego REPL executable."
+  :type '(repeat string)
   :group 'rego
   :safe 'listp)
 
@@ -180,7 +182,7 @@ Should be opa or the complete path to your opa executable,
     (rego-repl-mode)))
 
 (defun rego-repl-with-data (data-file)
-  "Same as `rego-repl-show' but asks DATA-FILE argument interactively which will be passed to the repl."
+  "Start the Rego REPL preloaded with DATA-FILE."
   (interactive "fEnter data file: ")
   (pop-to-buffer-same-window
    (get-buffer-create "*Rego-Data-REPL*"))

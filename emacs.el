@@ -585,6 +585,7 @@
   :hook (rego-mode . dino-rego-mode-fn)
   :pin manual
   :defer t
+  :mode "\\.rego\\'"
   :commands (rego-repl-show rego-mode)
   :config
   (when (boundp 'apheleia-formatters)
