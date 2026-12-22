@@ -1901,20 +1901,17 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Powershell
-;;
-;; There is a powershell package on MELPA, but there's nothing new
-;; there, I think. One day I will convert.
-;;
 
-(use-package powershell-mode
+(use-package powershell
+  :ensure t
   :defer t
-  :if (file-exists-p "~/elisp/powershell-mode.el")
-  :load-path "~/elisp"
-  :pin manual
+  :mode (("\\.ps1\\'" . powershell-mode)
+         ("\\.psm1\\'" . powershell-mode)
+         ("\\.psd1\\'" . powershell-mode))
   :init (defun dino-powershell-mode-fn ()
           (electric-pair-mode 1)
           (hs-minor-mode t)
-          (display-line-numbers-mode) ;; powershell-mode is not derived from prog-mode
+          (display-line-numbers-mode)
           (apheleia-mode)
           (add-hook 'before-save-hook #'delete-trailing-whitespace nil t)
           ;; powershell-mode is external, so there is no shared powershell-base-mode-map.
@@ -1928,14 +1925,12 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
                       ("C-c C-c" . comment-region)
                       ("C-c C-w" . compare-windows)
                       ("ESC C-i" . completion-at-point)
-                      ("C-c C-g" . powershell-format-buffer)
+                      ("C-c C-g" . apheleia-format-buffer)
                       ))))
           )
   :commands (powershell-mode)
   :hook (powershell-mode . dino-powershell-mode-fn)
   :config
-  (add-to-list 'auto-mode-alist '("\\.ps1\\'" . powershell-mode))
-  (add-to-list 'auto-mode-alist '("\\.psm1\\'" . powershell-mode))
   (with-eval-after-load 'apheleia
     ;; The following requires:
     ;;  Install-Module -Name PSScriptAnalyzer -Force
