@@ -294,7 +294,11 @@
   :defer t
   :mode ("\.pegjs$" . poly-peggy-mode)
   :config
-  (setq polymode-prefix-key (kbd "C-c n"))
+  (setq polymode-prefix-key (kbd "C-c n")))
+
+;; `define-polymode' expands to `make-variable-buffer-local', which triggers a
+;; byte-compile warning when deferred inside `with-eval-after-load' (a lambda).
+(with-eval-after-load 'polymode
   (define-hostmode poly-peggy-hostmode :mode 'peggy-mode)
 
   ;; treat blocks surrounded by double curly as JS
@@ -305,10 +309,10 @@
     :head-mode 'host
     :tail-mode 'host)
 
-  (define-polymode poly-peggy-mode
-    :hostmode 'poly-peggy-hostmode
-    :innermodes '(poly-peggy-js-innermode)
-    ))
+  (with-no-warnings
+    (define-polymode poly-peggy-mode
+      :hostmode 'poly-peggy-hostmode
+      :innermodes '(poly-peggy-js-innermode))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; timestamp insertion functions
