@@ -557,6 +557,45 @@
   (should (equal (dc-pe--prefer-tool '((?g . "gpylint") (?l . "pylint") (?r . "ruff")) 'pylint)
                  '((?l . "pylint") (?g . "gpylint") (?r . "ruff")))))
 
+(ert-deftest dc-test/pe-infer-dependencies ()
+  "Parses both empty [] and populated dependency lists from Gemini output."
+  (with-temp-buffer
+    (python-mode)
+    (insert "import os\n")
+    (cl-letf (((symbol-function 'dc-gemini/generate-content)
+               (lambda (_prompt) "Here you go:\n[]\n")))
+      (should (equal (dc-pe/infer-dependencies) "[]")))
+    (cl-letf (((symbol-function 'dc-gemini/generate-content)
+               (lambda (_prompt) "  [ \"requests\", \"pyyaml\" ]")))
+      (should (equal (dc-pe/infer-dependencies) "[ \"requests\", \"pyyaml\" ]")))))
+
+(ert-deftest dc-test/pe-basedpyright-compilation-regexp ()
+  "Matches both Windows drive-letter and POSIX paths in basedpyright output."
+  (require 'compile)
+  (cl-letf (((symbol-function 'dc-pe--find-basedpyright) (lambda () "/usr/bin/basedpyright")))
+    (with-temp-buffer
+      (dc-pe/basedpyright-check-command)))
+  (let ((re (cadr (assq 'basedpyright compilation-error-regexp-alist-alist))))
+    (should re)
+    (should (string-match re "  /usr/local/src/app.py:42:7 - error: bad type"))
+    (should (equal (match-string 1 "  /usr/local/src/app.py:42:7 - error: bad type")
+                   "/usr/local/src/app.py"))
+    (should (string-match re "  C:\\proj\\app.py:10:3 - error: bad type"))
+    (should (equal (match-string 1 "  C:\\proj\\app.py:10:3 - error: bad type")
+                   "C:\\proj\\app.py"))))
+
+(ert-deftest dc-test/pe-select-tools-reinvoke ()
+  "Re-running `dc-pe/select-tools' replaces the prior Flymake backend rather than stacking."
+  (with-temp-buffer
+    (setq-local flymake-diagnostic-functions nil)
+    (setq-local dc-pe-linter 'gpylint)
+    (dc-pe/select-tools)
+    (should (memq 'dc-pe/flymake-gpylint flymake-diagnostic-functions))
+    (setq-local dc-pe-linter 'pylint)
+    (dc-pe/select-tools)
+    (should (memq 'dc-pe/flymake-pylint flymake-diagnostic-functions))
+    (should-not (memq 'dc-pe/flymake-gpylint flymake-diagnostic-functions))))
+
 ;;; elisp-fix-indent tests
 
 (ert-deftest dc-test/efi-quoted-plist-and-use-package-vc ()

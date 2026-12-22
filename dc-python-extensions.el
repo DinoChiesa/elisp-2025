@@ -1,4 +1,4 @@
-;;; dc-python-extensions.el  -*- coding: utf-8; lexical-binding: t;  -*-
+;;; dc-python-extensions.el --- Python LSP, PEP 723, lint, and format helpers  -*- coding: utf-8; lexical-binding: t;  -*-
 
 ;; Copyright © 2025-2026 Dino Chiesa
 ;;
@@ -8,50 +8,33 @@
 
 ;;; Commentary:
 
-;; Logic to help make python editing more pleasant.
+;; Logic to help make Python editing more pleasant:
 ;;
-;; - LSP workspace configuraiton for eglot + basedpyright-langserver to allow
-;;   the LSP to use the appropriate venv when PEP723 markup is present in a
-;;   python script. This is an early attempt. Not fully verified as yet.
-;;   basedpyright seems a bit over-zealous and may ingest more than just one
-;;   file despite the PEP723 markup.  Expect more changes in the various
-;;   language servers to support PEP723.
+;; - PEP 723 & uv script helpers: `dc-pe/has-pep723-p',
+;;   `dc-pe/inject-pep723-metadata', `dc-pe/add-pep723-dependency',
+;;   `dc-pe/uv-get-pythonexe', and `dc-pe/uv-run'.
+;; - Eglot LSP support for `basedpyright' and `ty' (with PEP 723 uv venv
+;;   integration and on-the-fly toggling via `dc-pe/switch-python-lsp').
+;; - Flymake backends for `gpylint' and `pylint' (`dc-pe/flymake-gpylint',
+;;   `dc-pe/flymake-pylint').
+;; - Static type/lint checkers: `dc-pe/check', `dc-pe/basedpyright-check-command',
+;;   and `dc-pe/ty-check-command'.
+;; - Import utilities: `dc-pe/refactor-multiline-imports',
+;;   `dc-pe/extract-python-imports', and Gemini-backed `dc-pe/infer-dependencies'.
+;; - Formatting, linting, and per-project tool selection via `.dir-locals.el':
+;;   `dc-pe/format', `dc-pe/format-direct', `dc-pe/lint', and `dc-pe/select-tools'.
 ;;
-;;   It looks for PEP723 markup in the python file, and when present, it tells
-;;   basedpyright-langserver to treat that file as contained within its own
-;;   "project", with a particular venv. This is precisely what we want - with uv,
-;;   each file with PEP723 dependencies gets its own magic venv. And this glue
-;;   code just tells elisp to use it when launching pyright / basedpyright.
-;;
-;;   This _assumes_ the venv is managed by uv. If managed by poetry or some other
-;;   tool, then this glue logic won't work as is. If you use something other than
-;;   basedpyright for the LSP Server, like ty or pylsp or etc, then this logic
-;;   won't work as is.
-;;
-;; - a function, `dc-pe/basedpyright-check-command`, to automatically set the
-;;   python-check-command for use with basedpyright, for `python-check`.
-;;
-;; - FUTURE - similar work to set the python-check-command for use with ty language server.
-;;
-;; - others?
-;;
-;;
-;; Future enhancement would include allowing the user to specify the use of
-;; poetry vs uv, etc for the venv manager.
-;;
-;;
-;; To use it, invoke this within the python-mode-hook
+;; To use it, invoke this within the python-mode-hook:
 ;;  (require 'dc-python-extensions)
 ;;  (dc-pe/setup-basedpyright-lsp-workspace-handling)
 ;;  (setq python-check-custom-command nil)
 ;;  (setq python-check-command (dc-pe/basedpyright-check-command))
-;;
-;;
-
 
 ;;; Code:
 
 (require 'eglot)
+(require 'seq)
+(require 'subr-x)
 (require 'dc-gemini)
 
 (defvar apheleia-formatters)
@@ -59,6 +42,8 @@
 (declare-function apheleia-format-buffer "apheleia" (formatter &optional callback))
 (declare-function flymake-ruff--run-checker "flymake-ruff" (report-fn &rest _args))
 (declare-function python-check "python" (command))
+
+;;; PEP 723 & uv
 
 (defun dc-pe/has-pep723-p (&optional _file)
   "Return non-nil if current buffer contains PEP 723 script metadata."
@@ -106,6 +91,9 @@ allowing the change to be undone within Emacs."
         (progn
           ;; Write current buffer content (including unsaved changes) to temp file
           (write-region (point-min) (point-max) temp-file nil 'quiet)
+          (when-let* ((out-buf (get-buffer "*uv-output*")))
+            (with-current-buffer out-buf
+              (erase-buffer)))
           ;; Let uv modify the temp file
           (if (zerop (call-process uv nil "*uv-output*" t "add" "--script" temp-file dependency))
               (progn
@@ -137,6 +125,8 @@ C:/Users/me/AppData/Local/uv/cache/env-v2/filename-af3c4e/Scripts/python.exe"
               truname
             (error "uv found venv python for %s but it does not exist" file-name))
         (error "uv could not find/build venv python for %s" file-name)))))
+
+;;; Eglot LSP (basedpyright / ty)
 
 (defvar dc-pe/basedpyright-base-config
   (list :basedpyright.analysis
@@ -217,7 +207,10 @@ and restart Eglot if it is active in the current buffer."
     (executable-find "basedpyright")))
 
 
-(defvar-local dc-pe--flymake-pylint-process nil)
+;;; Flymake Linters
+
+(defvar-local dc-pe--flymake-pylint-process nil
+  "Active pylint/gpylint Flymake subprocess for the current buffer.")
 
 (defun dc-pe/flymake-gpylint (report-fn &rest _args)
   "Flymake backend for gpylint.
@@ -269,7 +262,12 @@ Parse the output into flymake diagnostics and pass them to REPORT-FN."
              (lambda (process _event)
                (when (eq (process-status process) 'exit)
                  (unwind-protect
-                     (when (buffer-live-p source)
+                     ;; Guard against a stale-sentinel race: if an earlier pylint
+                     ;; process exited normally just before `delete-process' ran,
+                     ;; its sentinel may still fire after `dc-pe--flymake-pylint-process'
+                     ;; has been replaced. Only report diagnostics for the current run.
+                     (when (and (buffer-live-p source)
+                                (eq process (buffer-local-value 'dc-pe--flymake-pylint-process source)))
                        (with-current-buffer (process-buffer process)
                          (goto-char (point-min))
                          (let ((diags nil))
@@ -292,12 +290,16 @@ Parse the output into flymake diagnostics and pass them to REPORT-FN."
                                                ((string= type-char "W") :warning)
                                                (t :note)))
                                     (region (flymake-diag-region source line)))
-                               (push (flymake-make-diagnostic source
-                                                              (car region)
-                                                              (cdr region)
-                                                              severity
-                                                              msg)
-                                     diags)))
+                               ;; File-level diagnostics (line 0) or lines past EOF can
+                               ;; yield nil bounds from `flymake-diag-region'; skip them
+                               ;; rather than signaling inside `flymake-make-diagnostic'.
+                               (when (and (car region) (cdr region))
+                                 (push (flymake-make-diagnostic source
+                                                                (car region)
+                                                                (cdr region)
+                                                                severity
+                                                                msg)
+                                       diags))))
                            (funcall report-fn diags))))
                    (when (buffer-live-p (process-buffer process))
                      (kill-buffer (process-buffer process))))))))
@@ -306,6 +308,8 @@ Parse the output into flymake diagnostics and pass them to REPORT-FN."
       (process-send-region dc-pe--flymake-pylint-process (point-min) (point-max))
       (process-send-eof dc-pe--flymake-pylint-process))))
 
+
+;;; Checkers
 
 (defun dc-pe--rename-python-check-buffer ()
   "Rename the Python check buffer to omit the full command. Without this,
@@ -339,17 +343,18 @@ existence."
         (with-eval-after-load 'compile
           (add-to-list 'compilation-error-regexp-alist-alist
                        '(basedpyright
-                         "^[[:space:]]+\\([A-Za-z]:[^:\n]+\\):\\([0-9]+\\):\\([0-9]+\\)"
+                         "^[[:space:]]+\\(\\(?:[A-Za-z]:\\|/\\)[^:\n]+\\):\\([0-9]+\\):\\([0-9]+\\)"
                          1 2 3))
           (add-to-list 'compilation-error-regexp-alist 'basedpyright))
-        (if-let* ((_ (dc-pe/has-pep723-p))
+        (if-let* ((_ buffer-file-name)
+                  (_ (dc-pe/has-pep723-p))
                   (python-path (dc-pe/uv-get-pythonexe buffer-file-name)))
             (format (if (eq system-type 'windows-nt)
                         ;; 20260103-1802
                         ;; I found that using -Command on Windows with pwsh.exe is
                         ;; essential to correct behavior.  When I use -File, the
                         ;; compilation hangs forever.
-                        "pwsh.exe -NonInteractive -Command %s --pythonpath %s "
+                        "pwsh.exe -NonInteractive -Command & %s --pythonpath %s "
                       "%s --pythonpath %s ")
                     (shell-quote-argument basedpyright)
                     (shell-quote-argument python-path))
@@ -413,6 +418,8 @@ With a prefix ARG, prompt to choose between installed checkers."
                  ((eq choice ?t) (dc-pe/ty-check-command))
                  ((eq choice ?r) (concat (shell-quote-argument ruff) " check ")))))
       (python-check (concat cmd (shell-quote-argument buffer-file-name))))))
+
+;;; Import Refactoring & Dependency Inference
 
 (defun dc-pe/refactor-multiline-imports ()
   "Refactor multiline or multi-symbol imports into multiple single-line imports."
@@ -492,9 +499,11 @@ Returns the inferred list of modules as a string like \"[ \"mod1\", \"mod2\" ]\"
                   "Return your response as a python list, of quoted module names.  For example the result could take this form:\n\n"
                   "  [ \"requests\", \"python-dotenv\" ]"))
          (text (dc-gemini/generate-content prompt)))
-    (if (string-match "\\[[[:space:]\n]*\"[^\"]+\"\\(?:[[:space:]\n]*,[[:space:]\n]*\"[^\"]+\"\\)*[[:space:]\n]*\\]" text)
+    (if (string-match "\\[[[:space:]\n]*\\(?:\"[^\"]+\"\\(?:[[:space:]\n]*,[[:space:]\n]*\"[^\"]+\"\\)*[[:space:]\n]*\\)?\\]" text)
         (match-string 0 text)
       (error "Could not find a dependency list in Gemini's response: %s" text))))
+
+;;; Formatting, Linting & Tool Selection
 
 
 (defun dc-pe--py-column-width ()
@@ -527,8 +536,8 @@ PROMPT-PREFIX is non-nil if we should prompt the user for the choice."
       (let* ((prompt-parts (mapcar (lambda (item)
                                      (dc-pe--tool-label (car item) (cdr item)))
                                    available))
-             (prompt (concat action " with " (mapconcat 'identity prompt-parts ", ") "? "))
-             (allowed (apply 'append
+             (prompt (concat action " with " (mapconcat #'identity prompt-parts ", ") "? "))
+             (allowed (apply #'append
                              (mapcar (lambda (item)
                                        (list (car item) (upcase (car item))))
                                      available))))
@@ -564,13 +573,14 @@ With a prefix ARG, prompt the user to select which linter to use."
          ((eq choice ?g)
           (compilation-start
            (concat
-            gpylint " --mode=base --output-format=text --msg-template='{path}:{line}: [{msg_id}({symbol}), {obj}] {msg}' "
+            (shell-quote-argument gpylint)
+            " --mode=base --output-format=text --msg-template='{path}:{line}: [{msg_id}({symbol}), {obj}] {msg}' "
             file-name)))
          ((eq choice ?l)
           (let ((rc-dir (locate-dominating-file buffer-file-name ".pylintrc")))
             (compilation-start
              (concat
-              pylint
+              (shell-quote-argument pylint)
               (if rc-dir
                   (concat " --rcfile="
                           (shell-quote-argument
@@ -580,7 +590,7 @@ With a prefix ARG, prompt the user to select which linter to use."
               file-name))))
          ((eq choice ?r)
           (compilation-start
-           (concat ruff " check " file-name))))))))
+           (concat (shell-quote-argument ruff) " check " file-name))))))))
 
 
 (defconst dc-pe/python-apheleia-formatters '(pyformat pyink black-custom ruff)
@@ -660,21 +670,21 @@ With a prefix ARG, prompt the user to select which formatter to use."
       (let ((choice (dc-pe--determine-tool-choice "Format" available arg)))
         (cond
          ((eq choice ?p)
-          (compilation-start (concat pyformat " -s 2 -i " file-name)))
+          (compilation-start (concat (shell-quote-argument pyformat) " -s 2 -i " file-name)))
          ((eq choice ?i)
-          (compilation-start (concat pyink " --quiet " file-name)))
+          (compilation-start (concat (shell-quote-argument pyink) " --quiet " file-name)))
          ((eq choice ?b)
           (compilation-start
            (format
             "%s --line-length %d --preview --enable-unstable-feature string_processing %s"
-            black
+            (shell-quote-argument black)
             (dc-pe--py-column-width)
             file-name)))
          ((eq choice ?r)
           (compilation-start
            (format
             "%s format --silent --line-length %d %s"
-            ruff
+            (shell-quote-argument ruff)
             (dc-pe--py-column-width)
             file-name))))))))
 
@@ -686,7 +696,7 @@ With a prefix ARG, prompt the user to select which formatter to use."
       (let ((uv (executable-find "uv"))
             (file-name (shell-quote-argument buffer-file-name)))
         (if uv
-            (compilation-start (concat uv " run " file-name))
+            (compilation-start (concat (shell-quote-argument uv) " run " file-name))
           (error "Could not find 'uv' executable")))
     (error "Buffer is not visiting a file, or not in a Python mode")))
 
@@ -729,6 +739,8 @@ Honors `dc-pe-formatter' and `dc-pe-linter' when set."
    ((executable-find "ruff")
     (setq-local apheleia-formatter 'ruff)))
 
+  (dolist (fn '(dc-pe/flymake-gpylint dc-pe/flymake-pylint flymake-ruff--run-checker))
+    (remove-hook 'flymake-diagnostic-functions fn t))
   (pcase (or dc-pe-linter
              (cond ((executable-find "gpylint") 'gpylint)
                    ((executable-find "ruff") 'ruff)))
