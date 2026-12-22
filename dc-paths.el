@@ -20,6 +20,8 @@
 
 (defvar eglot-server-programs)
 
+;;; Path Normalization & exec-path
+
 (defun dc-paths/find-executable-in-paths (filename search-paths)
   "Find FILENAME in one of the given SEARCH-PATHS.
 Return the fully-qualified path if found, or nil otherwise."
@@ -31,12 +33,6 @@ Return the fully-qualified path if found, or nil otherwise."
             (setq found target)
           (setq search-paths (cdr search-paths)))))
     found))
-
-(defun dc-paths--find-file-in-tree (current-dir fname)
-  "Search for a file named FNAME upwards through directory hierarchy
-starting at CURRENT-DIR."
-  (when-let* ((dir (locate-dominating-file current-dir fname)))
-    (file-name-concat dir fname)))
 
 (defun dc-paths/normalize-path (path for-exec-path)
   "Canonicalize PATH for comparison, handling Windows specifics.
@@ -73,7 +69,7 @@ comparison."
   (let ((seen-normalized-paths (make-hash-table :test 'equal))
         (result-paths '()))
     (dolist (path path-list)
-      (when (stringp path)
+      (when (and (stringp path) (not (string-empty-p path)))
         (let* ((truename-path (file-truename path)))
           (when (file-directory-p truename-path)
             (let ((normalized-path (dc-paths/normalize-path truename-path for-exec-path)))
@@ -90,22 +86,26 @@ Returns a new list with elements reordered according to PREDICATE."
       (if (funcall predicate item)
           (push item matches)
         (push item non-matches)))
-    (nconc (reverse matches) (reverse non-matches))))
+    (nconc (nreverse matches) (nreverse non-matches))))
 
 (defun dc-paths--preferred-path-entry ()
   "Return a predicate that returns non-nil for preferred paths on Windows.
 Prefers the Git usr/bin directory and the ~/bin directory."
-  (let* ((fixed-home (replace-regexp-in-string "\\\\" "/" (file-truename (getenv "HOME")) t t))
-         (home-bin (concat fixed-home "/bin")))
+  (let* ((home (getenv "HOME"))
+         (home-bin (when (and home (not (string-empty-p home)))
+                     (concat (dc-paths/normalize-path home t) "/bin"))))
     (lambda (entry)
-      (or
-       (string-match-p (regexp-quote "Git/usr/bin") entry)
-       (string-match-p (regexp-quote home-bin) entry)))))
+      (let ((case-fold-search (eq system-type 'windows-nt)))
+        (or
+         (string-match-p (regexp-quote "Git/usr/bin") entry)
+         (and home-bin (string-equal entry home-bin)))))))
 
 (defun dc-paths/maybe-reorder-exec-path-entries ()
   "Reorder `exec-path' entries to ensure preferred directories take precedence on
 Windows."
   (setq exec-path (dc-paths--reorder-list exec-path (dc-paths--preferred-path-entry))))
+
+;;; NVM Discovery
 
 (defun dc-paths--filename-if-exists (file-or-dir-name)
   "Return FILE-OR-DIR-NAME if it exists, otherwise nil."
@@ -180,7 +180,7 @@ version. Works on Windows (nvm4w) and Linux (nvm)."
             (home-dir (replace-regexp-in-string "\\\\" "/" (getenv "HOME")))
             (mapped-lines
              (mapcar (lambda (s)
-                       (replace-regexp-in-string "\\$HOME" home-dir s t))
+                       (replace-regexp-in-string "\\$HOME" home-dir s t t))
                      filtered-lines)))
       mapped-lines))
 
@@ -188,7 +188,7 @@ version. Works on Windows (nvm4w) and Linux (nvm)."
   "Normalize and deduplicate `exec-path' and PATH, then append existing PATHS.
 Filters out non-existent directories from existing entries and PATHS,
 and reorders `exec-path' on Windows so preferred directories come first."
-  (let ((path-env-entries (split-string (getenv "PATH") path-separator)))
+  (let ((path-env-entries (split-string (or (getenv "PATH") "") path-separator t)))
     (let ((exec-path-added-count 0)
           (path-env-added-count 0)
           (exec-path-start-length (length exec-path))
@@ -211,7 +211,9 @@ and reorders `exec-path' on Windows so preferred directories come first."
         (puthash p t normalized-all-env-paths))
 
       (dolist (path paths)
-        (when (and path (file-directory-p path))
+        (when (and (stringp path)
+                   (not (string-empty-p path))
+                   (file-directory-p path))
           (let* ((truename-path (directory-file-name (file-truename path)))
                  (normalized-for-exec-path (dc-paths/normalize-path truename-path t))
                  (normalized-for-env-var (dc-paths/normalize-path truename-path nil))
@@ -235,7 +237,7 @@ and reorders `exec-path' on Windows so preferred directories come first."
       (setq exec-path (append initial-exec-path (nreverse new-exec-paths-to-append)))
       (when (eq system-type 'windows-nt)
         (dc-paths/maybe-reorder-exec-path-entries))
-      (setenv "PATH" (mapconcat 'identity (append initial-envvar-entries (nreverse envvar-entries-to-append)) path-separator))
+      (setenv "PATH" (mapconcat #'identity (append initial-envvar-entries (nreverse envvar-entries-to-append)) path-separator))
       (message "dc-paths/maybe-add-to-exec-path: exec-path: -%d/+%d (total %d), PATH: -%d/+%d (total %d)"
                exec-path-removed-count exec-path-added-count (length exec-path)
                path-env-removed-count path-env-added-count (+ (length initial-envvar-entries) path-env-added-count)))))
@@ -254,6 +256,8 @@ and reorders `exec-path' on Windows so preferred directories come first."
 ;;             (string-trim-right (match-string 1))))
 ;;       (error "Cannot find that file: %s" env-filename))))
 
+;;; VSCode / Eglot
+
 (defvar dc-paths--vscode-lang-server-programs
   '(((css-mode css-ts-mode) . "css-language-features/server/dist/node/cssServerMain.js")
     (html-mode . "html-language-features/server/dist/node/htmlServerMain.js")
@@ -265,13 +269,17 @@ and reorders `exec-path' on Windows so preferred directories come first."
   (when (boundp 'eglot-server-programs)
     (if-let* ((relative-program-location
                (alist-get mode-or-modelist dc-paths--vscode-lang-server-programs nil nil #'equal))
+              (vscode-extensions-dir
+               (cond
+                ((eq system-type 'windows-nt)
+                 (file-name-concat (getenv "HOME")
+                                   "AppData/Local/Programs/Microsoft VS Code/resources/app/extensions"))
+                ((eq system-type 'darwin)
+                 "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions")
+                (t
+                 "/usr/share/code/resources/app/extensions")))
               (vscode-server-program-fqpath
-               (file-name-concat (if (eq system-type 'windows-nt)
-                                     (file-name-concat (getenv "HOME")
-                                                       "AppData/Local/Programs/Microsoft VS Code")
-                                   "/usr/share/code")
-                                 "resources/app/extensions"
-                                 relative-program-location)))
+               (file-name-concat vscode-extensions-dir relative-program-location)))
         (when (file-exists-p vscode-server-program-fqpath)
           (add-to-list 'eglot-server-programs
                        `(,mode-or-modelist

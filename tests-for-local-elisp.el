@@ -54,7 +54,10 @@
                  (norm-b (dc-paths/normalize-path dir-b t))
                  (result (dc-paths/normalize-and-dedupe
                           (list dir-a missing dir-b dir-a) t)))
-            (should (equal result (list norm-a norm-b)))))
+            (should (equal result (list norm-a norm-b)))
+            ;; Empty strings must not resolve to `default-directory'
+            (should (equal (dc-paths/normalize-and-dedupe (list "" dir-a "") t)
+                           (list norm-a)))))
       (delete-directory tmp t))))
 
 (ert-deftest dc-test/paths-normalize-path-windows-slashes ()
@@ -125,14 +128,15 @@
       (delete-directory tmp t))))
 
 (ert-deftest dc-test/paths-maybe-reorder-exec-path ()
-  "Moves Git/usr/bin and ~/bin to the front of `exec-path'."
-  (let* ((home-fixed (replace-regexp-in-string "\\\\" "/" (file-truename (getenv "HOME")) t t))
+  "Moves Git/usr/bin and ~/bin to the front of `exec-path' without matching ~/bin-old."
+  (let* ((home-fixed (dc-paths/normalize-path (getenv "HOME") t))
          (home-bin (concat home-fixed "/bin"))
+         (home-bin-old (concat home-fixed "/bin-old"))
          (git-bin "c:/Program Files/Git/usr/bin")
-         (exec-path (list "c:/Windows/System32" home-bin "c:/other" git-bin)))
+         (exec-path (list "c:/Windows/System32" home-bin-old home-bin "c:/other" git-bin)))
     (dc-paths/maybe-reorder-exec-path-entries)
     (should (equal exec-path
-                   (list home-bin git-bin "c:/Windows/System32" "c:/other")))))
+                   (list home-bin git-bin "c:/Windows/System32" home-bin-old "c:/other")))))
 
 (ert-deftest dc-test/paths-find-executable-in-paths ()
   "Returns full path for executable in search-paths, or nil when absent."
