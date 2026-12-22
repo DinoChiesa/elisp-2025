@@ -1219,6 +1219,21 @@
         (dcjava-wacapps-default-home "/tmp/fake-wacapps"))
     (should (string-suffix-p "/" (dcjava/wacapps-dir)))))
 
+(ert-deftest dc-test/edit-copy-symbol-at-point ()
+  "Copies the full symbol from anywhere inside it, or signals user-error."
+  (let (kill-ring)
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(let ((smart-compile-build-root-directory default-directory)))")
+      (goto-char (point-min))
+      (search-forward "compil")
+      (dc-edit/copy-symbol-at-point)
+      (should (equal (car kill-ring) "smart-compile-build-root-directory")))
+    (with-temp-buffer
+      (insert "   ")
+      (goto-char 2)
+      (should-error (dc-edit/copy-symbol-at-point) :type 'user-error))))
+
 (provide 'tests-for-local-elisp)
 
 ;;; tests-for-local-elisp.el ends here

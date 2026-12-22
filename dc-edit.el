@@ -362,6 +362,15 @@ With prefix argument CASE-INSENSITIVE (C-u), sort is case-insensitive."
   (interactive)
   (indent-line-to (current-column)))
 
+(defun dc-edit/copy-symbol-at-point ()
+  "Copy the symbol at point to the kill ring."
+  (interactive)
+  (if-let* ((sym (thing-at-point 'symbol t)))
+      (progn
+        (kill-new sym)
+        (message "Copied: %s" sym))
+    (user-error "No symbol at point")))
+
 ;;; External Formatters
 
 (defun dc-edit/shell-command-on-buffer (command)

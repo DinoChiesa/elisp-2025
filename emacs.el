@@ -4939,6 +4939,7 @@ Enable `recentf-mode' if it isn't already."
 (define-key global-map (kbd "C-x c")     #'multiple-cursors-mode)
 (define-key global-map (kbd "<f2> SPC")    #'bm-toggle)
 (define-key global-map (kbd "C-c i")       #'dc-edit/indent-line-to-current-column)
+(define-key global-map (kbd "C-c M-w")     #'dc-edit/copy-symbol-at-point)
 (define-key prog-mode-map (kbd "C-c C-c")  #'comment-region)
 
 ;; To see what key bindings exist, across all keymaps, for a prefix:
