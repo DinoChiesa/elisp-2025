@@ -38,6 +38,7 @@
 (require 'dired)
 (require 'dired-aux)
 (require 'ls-lisp)
+(require 'pulse)
 (require 'seq)
 (require 'subr-x)
 
@@ -375,6 +376,15 @@ OSes, calls `dired-do-symlink' with ARG."
                 (window-list))))
     (dired-do-symlink arg)))
 
+(defun dc-dired--pulse-copy (text &optional beg end)
+  "Copy TEXT to the kill ring with brief pulse and echo-area feedback.
+Pulses the region from BEG to END when provided, otherwise the current line."
+  (kill-new text)
+  (if (and beg end)
+      (pulse-momentary-highlight-region beg end)
+    (pulse-momentary-highlight-one-line (point)))
+  (message "Copied: %s" text))
+
 (defun dc-dired/copy-filename (&optional arg)
   "Copy filename or portion of filename into the kill ring.
 If the buffer is writable (e.g. WDired), acts as standard `kill-line'.
@@ -394,30 +404,26 @@ With prefix (C-u), copies the fully-qualified path."
        (arg
         (let* ((paths (dired-get-marked-files nil))
                (str (mapconcat #'identity paths " ")))
-          (kill-new str)
-          (message "%s" str)))
+          (dc-dired--pulse-copy str file-beg file-end)))
 
        ;; Point is past the first character of the filename: copy remainder
        ((and file-beg file-end (> pt file-beg) (<= pt file-end))
         (let ((remainder (buffer-substring-no-properties pt file-end)))
-          (kill-new remainder)
-          (message "%s" remainder)))
+          (dc-dired--pulse-copy remainder pt file-end)))
 
        ;; Point is at or before the first character: copy full basename(s)
        (file-beg
         (let* ((paths (dired-get-marked-files nil))
                (basenames (mapcar #'file-name-nondirectory paths))
                (str (mapconcat #'identity basenames " ")))
-          (kill-new str)
-          (message "%s" str)))
+          (dc-dired--pulse-copy str file-beg file-end)))
 
        ;; Fallback on non-file lines (e.g. directory header line)
        (t
         (let ((dir (dired-current-directory)))
           (if dir
               (let ((name (file-name-nondirectory (directory-file-name dir))))
-                (kill-new name)
-                (message "%s" name))
+                (dc-dired--pulse-copy name))
             (message "No file on this line"))))))))
 
 (defun dc-dired/kill-new-file-contents (&optional arg)

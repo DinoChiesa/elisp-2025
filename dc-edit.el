@@ -22,6 +22,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'pulse)
 (require 'subr-x)
 (require 'sort)
 (require 'url-util)
@@ -363,11 +364,13 @@ With prefix argument CASE-INSENSITIVE (C-u), sort is case-insensitive."
   (indent-line-to (current-column)))
 
 (defun dc-edit/copy-symbol-at-point ()
-  "Copy the symbol at point to the kill ring."
+  "Copy the symbol at point to the kill ring with brief pulse feedback."
   (interactive)
-  (if-let* ((sym (thing-at-point 'symbol t)))
+  (if-let* ((bounds (bounds-of-thing-at-point 'symbol))
+            (sym (buffer-substring-no-properties (car bounds) (cdr bounds))))
       (progn
         (kill-new sym)
+        (pulse-momentary-highlight-region (car bounds) (cdr bounds))
         (message "Copied: %s" sym))
     (user-error "No symbol at point")))
 
