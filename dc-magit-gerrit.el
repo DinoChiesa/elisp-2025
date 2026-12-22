@@ -38,7 +38,7 @@ dumb. This custom completing-read fn keeps the previous sort order.
 To use it:
 
   (setq magit-completing-read-function
-        #'dc-mg/completing-read)"
+        #\\='dc-mg/completing-read)"
   (setq choices
         (let* ((case-fold-search nil)
                (category (if (string-match "Push [^[:space:]]+ to" prompt)
@@ -46,11 +46,10 @@ To use it:
                            'sorted-sanely)))
           (dc-ss/completion-fn choices category)))
 
-  (let ((ivy-sort-functions-alist nil))
-    (completing-read prompt
-                     choices
-                     predicate require-match
-                     initial-input hist def)))
+  (completing-read prompt
+                   choices
+                   predicate require-match
+                   initial-input hist def))
 
 (setq magit-completing-read-function #'dc-mg/completing-read)
 
@@ -58,8 +57,8 @@ To use it:
   "Determine which Git remote to use for Gerrit."
   (let ((remotes (magit-list-remotes)))
     (cond
-     ((member "origin" remotes) "origin")
      ((member "gerrit" remotes) "gerrit")
+     ((member "origin" remotes) "origin")
      ((magit-primary-remote))
      ((car remotes))
      (t "origin"))))
@@ -119,11 +118,11 @@ For example, \"refs/changes/58/641358/17\"."
   "Prompt for Gerrit CHANGE-NUM, fetch latest patchset, and create a branch."
   (interactive
    (list (read-string "Gerrit change number: ")))
+  (dc-mg--assert-clean)
   (let* ((num (dc-mg--extract-change-num change-num))
          (remote (dc-mg--remote))
          (ref (dc-mg--latest-patchset-ref remote num))
          (branch (format "change-%s" num)))
-    (dc-mg--assert-clean)
     (message "Fetching %s from %s..." ref remote)
     (magit-run-git "fetch" remote ref)
     (if (magit-branch-p branch)
@@ -147,17 +146,23 @@ With a prefix argument (\\[universal-argument]), prompts for the change number."
                               "Gerrit change number: ")
                             nil nil guessed)
              guessed))))
+  (dc-mg--assert-clean)
   (let* ((num (dc-mg--extract-change-num change-num))
          (remote (dc-mg--remote))
-         (ref (dc-mg--latest-patchset-ref remote num)))
-    (dc-mg--assert-clean)
-    (message "Fetching %s from %s and resetting..." ref remote)
-    (magit-run-git "fetch" remote ref)
-    (magit-reset-hard "FETCH_HEAD")
-    (message "Reset %s to %s" (magit-get-current-branch) ref)))
+         (current-branch (magit-get-current-branch))
+         (primary (dc-mg--primary-branch remote)))
+    (when (or (null current-branch) (string= current-branch primary))
+      (unless (y-or-n-p (format "Hard-reset %s to Gerrit change %s? "
+                                (or current-branch "detached HEAD") num))
+        (user-error "Aborted")))
+    (let ((ref (dc-mg--latest-patchset-ref remote num)))
+      (message "Fetching %s from %s and resetting..." ref remote)
+      (magit-run-git "fetch" remote ref)
+      (magit-reset-hard "FETCH_HEAD")
+      (message "Reset %s to %s" (or current-branch "HEAD") ref))))
 
 (defun dc-mg--primary-branch (&optional remote)
-  "Determine the primary branch for REMOTE ('origin' by default).
+  "Determine the primary branch for REMOTE (\"origin\" by default).
 Returns a string such as \"main\" or \"master\"."
   (let* ((rem (or remote (dc-mg--remote) "origin"))
          (remote-head (magit-git-string "symbolic-ref" (format "refs/remotes/%s/HEAD" rem))))
@@ -176,7 +181,7 @@ Returns a string such as \"main\" or \"master\"."
 
 (defun dc-mg/push-to-gerrit-primary (&optional target-branch)
   "Push the current HEAD to Gerrit's review queue for TARGET-BRANCH.
-Without prefix arg, pushes to refs/for/<primary-branch> ('main' or 'master').
+Without prefix arg, pushes to refs/for/<primary-branch> (\"main\" or \"master\").
 With prefix arg (\\[universal-argument]), prompts for the target branch."
   (interactive
    (list
@@ -186,20 +191,18 @@ With prefix arg (\\[universal-argument]), prompts for the target branch."
         default))))
   (let* ((remote (dc-mg--remote))
          (branch (or target-branch (dc-mg--primary-branch remote)))
-         (cmd (format "git push %s HEAD:refs/for/%s" remote branch)))
-    (message "Pushing to Gerrit: %s" cmd)
-    (magit-git-command-topdir cmd)))
+         (refspec (format "HEAD:refs/for/%s" branch)))
+    (message "Pushing to Gerrit: %s %s" remote refspec)
+    (magit-run-git-async "push" remote refspec)))
 
 ;; Inject the custom push command into the existing Magit Push ('P') transient menu
-(with-eval-after-load 'magit
-  (transient-append-suffix 'magit-push "p"
-    '("g" dc-mg--gerrit-push-description dc-mg/push-to-gerrit-primary)))
+(transient-append-suffix 'magit-push "p"
+  '("g" dc-mg--gerrit-push-description dc-mg/push-to-gerrit-primary))
 
-(with-eval-after-load 'magit
-  (transient-append-suffix 'magit-fetch "u"
-    '("c" "Fetch Gerrit change into new branch" dc-mg/fetch-gerrit-change))
-  (transient-append-suffix 'magit-fetch "c"
-    '("g" "Fetch Gerrit ref & reset hard" dc-mg/fetch-refetch-gerrit-change)))
+(transient-append-suffix 'magit-fetch "u"
+  '("c" "Fetch Gerrit change into new branch" dc-mg/fetch-gerrit-change))
+(transient-append-suffix 'magit-fetch "c"
+  '("g" "Fetch Gerrit ref & reset hard" dc-mg/fetch-refetch-gerrit-change))
 
 (provide 'dc-magit-gerrit)
 ;;; dc-magit-gerrit.el ends here

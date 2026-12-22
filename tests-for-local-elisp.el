@@ -37,6 +37,7 @@
 (require 'dc-dired)
 (require 'auto-insert-plus)
 (require 'dc-g3)
+(require 'dc-magit-gerrit)
 
 ;;; dc-paths tests
 
@@ -883,6 +884,20 @@
           (setq dc-g3--favorites 'unset)
           (should (equal (dc-g3--load-favorites) '("edge/prism/"))))
       (delete-directory tmp t))))
+
+;;; dc-magit-gerrit tests
+
+(ert-deftest dc-test/mg-extract-change-num ()
+  "Extracts numeric Gerrit change IDs from numbers, refs, branch names, and URLs."
+  (should (equal (dc-mg--extract-change-num 641358) "641358"))
+  (should (equal (dc-mg--extract-change-num "  641358  ") "641358"))
+  (should (equal (dc-mg--extract-change-num "refs/changes/58/641358/17") "641358"))
+  (should (equal (dc-mg--extract-change-num "change-641358") "641358"))
+  (should (equal (dc-mg--extract-change-num "review/641358") "641358"))
+  (should (equal (dc-mg--extract-change-num "https://example.git.corp.google.com/c/repo/+/641358/3")
+                 "641358"))
+  (should-error (dc-mg--extract-change-num "not-a-change") :type 'user-error)
+  (should-error (dc-mg--extract-change-num nil) :type 'user-error))
 
 (provide 'tests-for-local-elisp)
 
