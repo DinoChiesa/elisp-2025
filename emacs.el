@@ -545,11 +545,11 @@
 
 (use-package fzf
   ;; fuzzy find in emacs, fast way to open files deep in a tree
+  ;; Windows support is patched in `dpc-sys-windows-nt.el' (adapted from
+  ;; https://github.com/JohnC32/fzf.el / https://github.com/bling/fzf.el/pull/112).
+  :ensure t
   :defer t
   :commands (fzf fzf-find-file)
-  :vc (:url "https://github.com/JohnC32/fzf.el" ;; JohnC32 has updates for windows OS
-       :branch "master"
-       :rev :newest)
   :bind (("C-x j" . fzf));; or should I use fzf-find-file? not sure.
   :config (setq fzf/args "-x --color bw --print-query --margin=1,0 --no-hscroll"
                 fzf/executable "fzf"

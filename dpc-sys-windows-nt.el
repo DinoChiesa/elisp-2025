@@ -183,6 +183,89 @@ there (and xargs, etc)."
   (when (require 'w32-browser nil 'noerror)
     (define-key dired-mode-map (kbd "W") #'dired-w32-browser)))
 
+;; Windows support for MELPA `fzf' (https://github.com/bling/fzf.el).
+;; Mainstream fzf.el relies on `term.el' (Unix PTYs), which does not work on
+;; native Windows Emacs.  This advice adapts the external cmd.exe + temp-file
+;; approach from John Ciolfi's fork (https://github.com/JohnC32/fzf.el,
+;; commits 1075a26 and 847b72e), submitted as PR #112 on bling/fzf.el
+;; (https://github.com/bling/fzf.el/pull/112, addressing Issue #110).
+(defvar fzf/executable)
+(declare-function fzf-with-command "fzf" (command action &optional directory))
+
+(defvar dpc-fzf--windows-result-files nil
+  "Cons of (RESULT-FILE . BAT-FILE) for the active Windows fzf invocation.")
+(defvar dpc-fzf--windows-directory-and-action nil
+  "Cons of (DIRECTORY . ACTION) for the active Windows fzf invocation.")
+(defvar dpc-fzf--windows-tmp-entries-file nil
+  "Temporary entries file used by `fzf-with-entries' on Windows.")
+
+(defun dpc-fzf--windows-cmd-sentinel (_proc msg)
+  "Clean up temp files and invoke the fzf action when cmd.exe finishes.
+MSG is the process status change string from `set-process-sentinel'."
+  (let ((result-file (car dpc-fzf--windows-result-files))
+        (bat-file (cdr dpc-fzf--windows-result-files))
+        (entries-file dpc-fzf--windows-tmp-entries-file)
+        target)
+    (when (and result-file
+               (file-exists-p result-file)
+               (string-match-p "finished" msg))
+      (with-temp-buffer
+        (insert-file-contents-literally result-file)
+        (setq target (replace-regexp-in-string "[\n\r]+\\'" "" (buffer-string)))))
+    (dolist (tmp-file (list result-file bat-file entries-file))
+      (when (and tmp-file (file-exists-p tmp-file))
+        (delete-file tmp-file)))
+    (setq dpc-fzf--windows-result-files nil
+          dpc-fzf--windows-tmp-entries-file nil)
+    (when (and target (not (string-empty-p target)))
+      (let* ((directory (car dpc-fzf--windows-directory-and-action))
+             (action (cdr dpc-fzf--windows-directory-and-action))
+             (default-directory (or directory default-directory)))
+        (funcall action target)))))
+
+(defun dpc-fzf--start-windows (directory action)
+  "Launch `fzf/executable' in an external cmd.exe window for DIRECTORY and ACTION."
+  (unless (executable-find fzf/executable)
+    (user-error "Can't find fzf/executable '%s'. Is it in your OS PATH?"
+                fzf/executable))
+  (let* ((result-file (make-temp-file "fzf_" nil ".txt"))
+         (bat-file (replace-regexp-in-string
+                    "/" "\\\\" (make-temp-file "fzf_" nil ".bat")))
+         (default-directory (or directory default-directory)))
+    (setq dpc-fzf--windows-result-files (cons result-file bat-file)
+          dpc-fzf--windows-directory-and-action (cons directory action))
+    (with-temp-file bat-file
+      (insert "@echo off\n"
+              "title FZF for Emacs\n"
+              (shell-quote-argument fzf/executable) " "
+              (if directory (concat "--header=\"[" directory "]\" ") "")
+              ">\"" result-file "\"\n"))
+    (let ((proc (start-process "cmd" nil "cmd.exe"
+                               "/c" "start/wait" "cmd.exe" "/c" bat-file)))
+      (set-process-sentinel proc #'dpc-fzf--windows-cmd-sentinel)
+      (set-process-query-on-exit-flag proc nil))))
+
+(defun dpc-fzf--around-start (_orig-fn directory action &optional _custom-args)
+  "Replace `fzf--start' with `dpc-fzf--start-windows' on Windows."
+  (dpc-fzf--start-windows directory action))
+
+(defun dpc-fzf--around-with-entries (_orig-fn entries action &optional directory _validator)
+  "Replace `fzf-with-entries' with a temp-file `cmd /c type' pipeline on Windows."
+  (unless entries
+    (user-error "No input entries specified"))
+  (setq dpc-fzf--windows-tmp-entries-file
+        (replace-regexp-in-string "/" "\\\\"
+                                  (make-temp-file "fzf_entries_" nil ".txt")))
+  (with-temp-file dpc-fzf--windows-tmp-entries-file
+    (insert (mapconcat #'identity entries "\n")))
+  (fzf-with-command
+   (concat "cmd /c type \"" dpc-fzf--windows-tmp-entries-file "\"")
+   action directory))
+
+(with-eval-after-load 'fzf
+  (advice-add 'fzf--start :around #'dpc-fzf--around-start)
+  (advice-add 'fzf-with-entries :around #'dpc-fzf--around-with-entries))
+
 (provide 'dpc-sys-windows-nt)
 
 ;;; dpc-sys-windows-nt.el ends here
