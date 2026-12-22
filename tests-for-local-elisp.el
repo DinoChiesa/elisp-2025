@@ -41,6 +41,7 @@
 (require 'salted)
 (require 'restclient)
 (require 'csharp-ts-mode-navigation)
+(require 'dcjava)
 
 ;;; dc-paths tests
 
@@ -1175,6 +1176,48 @@
     (should (= (line-number-at-pos) 14))
     (ctsn/end-of-class)
     (should (= (line-number-at-pos) 15))))
+
+;;; dcjava tests
+
+(ert-deftest dc-test/dcjava-latest-gformat-jar-version-sort ()
+  "Picks 1.24.0 over 1.9.0 using version-aware sorting."
+  (let ((tmp (make-temp-file "dc-test-gformat-" t)))
+    (unwind-protect
+        (progn
+          (with-temp-file (file-name-concat tmp "google-java-format-1.9.0-all-deps.jar"))
+          (with-temp-file (file-name-concat tmp "google-java-format-1.24.0-all-deps.jar"))
+          (should (string-suffix-p
+                   "google-java-format-1.24.0-all-deps.jar"
+                   (dcjava--latest-gformat-jar tmp))))
+      (delete-directory tmp t))))
+
+(ert-deftest dc-test/dcjava-inferred-package-name ()
+  "Infers Java package from /java/ or org/com/io/net directory roots."
+  (let ((default-directory "/tmp/proj/src/main/java/com/example/foo/"))
+    (should (equal (dcjava--inferred-package-name) "com.example.foo"))
+    (should (equal (dcjava/inferred-package-statement) "package com.example.foo;"))))
+
+(ert-deftest dc-test/dcjava-add-import-deduplicates-above-point ()
+  "Detects existing imports even when point is above them."
+  (with-temp-buffer
+    (insert "package com.example;\n\nimport java.util.List;\n\nclass A {}\n")
+    (goto-char (point-min))
+    (dcjava--add-one-import-statement "java.util" "List")
+    (should (= (how-many "^import java\\.util\\.List;" (point-min) (point-max)) 1))))
+
+(ert-deftest dc-test/dcjava-heuristic-package-match ()
+  "Auto-selects package matching existing buffer imports."
+  (with-temp-buffer
+    (insert "import com.fasterxml.jackson.databind.ObjectMapper;\n")
+    (should (equal (dcjava--find-heuristic-package-match
+                    '("org.codehaus.jackson.node" "com.fasterxml.jackson.node"))
+                   "com.fasterxml.jackson.node"))))
+
+(ert-deftest dc-test/dcjava-wacapps-dir-trailing-slash ()
+  "Fallback to dcjava-wacapps-default-home always includes a trailing slash."
+  (let ((default-directory "/tmp/")
+        (dcjava-wacapps-default-home "/tmp/fake-wacapps"))
+    (should (string-suffix-p "/" (dcjava/wacapps-dir)))))
 
 (provide 'tests-for-local-elisp)
 

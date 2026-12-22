@@ -93,7 +93,6 @@
 ;;; Code:
 ;;
 
-(require 'cl-seq)
 (require 'seq)
 (require 'subr-x)
 (require 'dc-edit)
@@ -139,8 +138,11 @@ This functions like Python's os.path.join or Node's path.join."
         (mapconcat #'identity path-segments "/")
       "")))
 
-(defvar dcjava-wacapps-default-home (dcjava--path-join (getenv "HOME") "a" "wacapps")
-  "string defining the default home for wacapps")
+(defcustom dcjava-wacapps-default-home
+  (dcjava--path-join (getenv "HOME") "a" "wacapps")
+  "Default directory where wacapps repositories are cloned."
+  :type 'directory
+  :group 'dcjava)
 
 (defconst dcjava--classname-regex "\\([a-zA-Z_$][a-zA-Z0-9_$]*\\.\\)*[a-zA-Z_$][a-zA-Z0-9_$]*"
   "a regex that matches a qualified or unqualified classname or package name")
@@ -162,7 +164,7 @@ This functions like Python's os.path.join or Node's path.join."
   "a regex that matches a Java package statement")
 
 (defconst dcjava--edge-of-symbol-regex
-  "[ \t(,\\<\\[=]"
+  "[ \t(,<\\[=]"
   "A regex that matches the leading edge of a java symbol or classname")
 
 
@@ -258,7 +260,7 @@ imports."
   "Return a regex that matches an import for a given java class defined by
 a package name and a symbol.  If the symbol is null, then the
 package-name is treated as a fully-qualified classname."
-  (concat "^import[\t ]+"
+  (concat "^[\t ]*import[\t ]+"
           (regexp-quote
            (if symbol (concat package-name "." symbol)
              package-name))
@@ -276,7 +278,9 @@ treated as a fully-qualified classname."
                  ";"))
         (import-regex (dcjava--gen-import-regex package-name symbol-name)))
     (save-excursion
-      (if (re-search-backward import-regex nil t)
+      (if (save-excursion
+            (goto-char (point-min))
+            (re-search-forward import-regex nil t))
           (message "already have %s"
                    (if symbol-name
                        (concat package-name "." symbol-name)
@@ -298,52 +302,6 @@ treated as a fully-qualified classname."
           (dcjava/sort-import-statements)
           (if want-extra-newline (newline))
           (message import-statement))))))
-
-
-(defun dcjava--generate-menu (candidates &optional format heading)
-  "Generate a menu suitable for use in `x-popup-menu' from CANDIDATES.
-Each item in the list of CANDIDATES is a string. The FORMAT is a function
-that formats the displayable menu choice; it is called once for each candidate.
-The HEADING is a string used in the result, which will appear as a menu heading.
-
-For example, calling it with candidates (`(\"one\" \"two\")) and no
-additional arguments will return a structure like this:
-
-  (\"Select a Choice...\"
-    (\"Ignored pane title\"
-      (\"one\" \"one\")
-      (\"two\" \"two\")))
-
-Calling it with (`(\"Class1\" \"Class2\")
-                 #\\='(lambda (x) (concat \"import \" x \";\"))
-                 \"Add import\")
-
-...will return output like this:
-
-  (\"Add Import...\"
-    (\"Ignored pane title\"
-      (\"import a.b.c.Class;\" \"a.b.c.Class\")
-      (\"import x.y.z.Class;\" \"x.y.z.Class\")))
-
-The result of the choice is the cdr of the selected item. In this case,
-it will be something like (\"x.y.z.Class\") ."
-  (let ((items (mapcar (lambda (elt) (list (funcall (or format #'identity) elt) elt))
-                       candidates)))
-    ;; this works with x-popup-menu
-    (setq items (cons "Ignored pane title" items))
-    (list (or heading "Select a Choice...") items)))
-
-(defun dcjava--get-menu-position ()
-  "Get the position for the popup menu."
-  (if (fboundp 'posn-at-point)
-      (let ((posn (posn-at-point (point))))
-        (if posn
-            (let ((x-y (posn-x-y posn)))
-              (list (list (+ (car x-y) 10)
-                          (+ (cdr x-y) 20))
-                    (selected-window)))
-          t))
-    t))
 
 (defun dcjava--existing-buffer-imports ()
   "Return a list of fully-qualified import names already in current buffer."
@@ -443,9 +401,9 @@ import."
           (save-excursion
             (if (re-search-backward dcjava--edge-of-symbol-regex (line-beginning-position) 1)
                 (forward-char))
-            (if (re-search-forward (regexp-quote thingname))
-                ;; replace the fully-qualified classname with the basename
-                (replace-match basename)))))
+            (when (re-search-forward (regexp-quote thingname) (line-end-position) t)
+              ;; replace the fully-qualified classname with the basename
+              (replace-match basename t t)))))
        (t
         ;; not sure what this case is?
         (let ((matching-pair (assoc thingname (dcjava--get-helper-classname-alist))))
@@ -481,6 +439,8 @@ possible."
         (let ((parts (split-string import-stmt "[\t ]+" t)))
           (if (eq (length parts) 2)
               (let ((classname (nth 1 parts)))
+                (unless dcjava-helper-classnames
+                  (ignore-errors (dcjava/reload-classlist)))
                 (if (not (member classname dcjava-helper-classnames))
                     (progn
                       (write-region
@@ -505,34 +465,31 @@ possible."
 ;; ==================================================================
 
 (defun dcjava--find-java-source-in-dir (dir possibly-qualified-classname)
-  "Find a java source file in a directory DIR, return its fullpath as a string.
-This command will use `shell-command-to-string' to invoke find or rg.
-The command may be a remote shell if the file is being accessed from tramp.
-
-See https://mail.gnu.org/archive/html/emacs-devel/2018-01/msg00727.html "
-  (let* ((remote-host
-          (save-match-data ; is usually a good idea
-            (and
-             (string-match "^/ssh:\\([^:]+\\):" dir)
-             (match-string 1 dir))))
-         (desired-default-dir (if remote-host
-                                  (concat "/ssh:" remote-host ":~/")
-                                "~/"))
-         (source-dir-for-find (if remote-host
-                                  (substring dir (- (length desired-default-dir) 2))
-                                dir))
-         (inferred-filename (concat (string-replace "." "/" possibly-qualified-classname) ".java"))
-         (command (dcjava--command-to-find-java-src source-dir-for-find inferred-filename))
-         (default-directory (expand-file-name desired-default-dir))
-         (found-file
-          (string-trim-right
-           (with-connection-local-variables
-            (shell-command-to-string command)))))
-    (setq found-file
-          (if (string-blank-p found-file) nil (string-trim-right found-file "[\r\n]+")))
-    (if (and found-file remote-host)
-        (concat "/ssh:" remote-host ":" found-file)
-      found-file)))
+  "Find Java source files in DIR matching POSSIBLY-QUALIFIED-CLASSNAME.
+Returns a list of matching file paths (or nil if none are found).
+Uses `shell-command-to-string' to invoke rg or find, supporting TRAMP ssh."
+  (when (file-directory-p dir)
+    (let* ((remote-host
+            (save-match-data ; is usually a good idea
+              (and
+               (string-match "^/ssh:\\([^:]+\\):" dir)
+               (match-string 1 dir))))
+           (desired-default-dir (if remote-host
+                                    (concat "/ssh:" remote-host ":~/")
+                                  "~/"))
+           (source-dir-for-find (if remote-host
+                                    (substring dir (- (length desired-default-dir) 2))
+                                  dir))
+           (inferred-filename (concat (string-replace "." "/" possibly-qualified-classname) ".java"))
+           (command (dcjava--command-to-find-java-src source-dir-for-find inferred-filename))
+           (default-directory (expand-file-name desired-default-dir))
+           (raw-output
+            (with-connection-local-variables
+             (shell-command-to-string command)))
+           (files (split-string raw-output "\r?\n" t "[ \t]+")))
+      (if remote-host
+          (mapcar (lambda (f) (concat "/ssh:" remote-host ":" f)) files)
+        files))))
 
 (defun dcjava--command-to-find-java-src (source-dir inferred-filename)
   "Return the command to find a java source file in SOURCE-DIR.
@@ -562,7 +519,6 @@ Command is based on INFERRED-FILENAME and will be rg or find."
 in CONTAINED_DIR, searching from the tree above the given current working
 directory. CONTAINED_DIR should be a simple path segment, no
 slashes."
-  (interactive)
   (let ((to-find contained_dir))
     (let ((path
            (dcjava--insure-trailing-slash
@@ -580,23 +536,24 @@ slashes."
       (and path (file-truename path)))))
 
 (defun dcjava/wacapps-dir ()
-  "returns a string representing the wacapps dir,
-searching from the tree above the given current working directory."
+  "Return the wacapps directory with a trailing slash.
+Searches parent directories of `default-directory' for `wacapps',
+falling back to `dcjava-wacapps-default-home'."
   (interactive)
-  (let ((dir-candidate
-         (concat
-          (dcjava--insure-trailing-slash
-           (dcjava--parent-of-dir "wacapps"))
-          "wacapps/")))
-    (if (file-directory-p dir-candidate)
-        dir-candidate
-      dcjava-wacapps-default-home)))
+  (let* ((parent (dcjava--parent-of-dir "wacapps"))
+         (dir-candidate (and parent (file-name-concat parent "wacapps"))))
+    (file-name-as-directory
+     (if (and dir-candidate (file-directory-p dir-candidate))
+         dir-candidate
+       (expand-file-name dcjava-wacapps-default-home)))))
 
 
 (defun dcjava/wacapps-apiplatform-link ()
   "open the URL on source.corp.google.com for the current wacapps file & line."
   (interactive)
   (let ((fname (buffer-file-name)))
+    (unless fname
+      (user-error "Buffer is not visiting a file"))
     (save-match-data
       (let ((smatch (string-match ".+/api_platform/\\(.+\\)" fname)))
         (if smatch
@@ -636,28 +593,34 @@ This is useful with `default-directory'."
 
 
 (defun dcjava/find-wacapps-java-source-for-class (classname)
-  "find a java source file in the source tree that defines the class named
-by CLASSNAME. Prompts if no classname is provided. This fn is a wrapper on
-the shell find command. "
-
-  (interactive "P")
+  "Find a Java source file in the wacapps tree defining CLASSNAME.
+Prompts if CLASSNAME is nil, and uses `completing-read' if multiple files
+match."
+  (interactive (list nil))
   ;; prompt for classname if not specified
-  (if (not classname)
-      (let ((suggested-name
-             (or
-              (dcjava--class-or-qualified-member-name-at-point)
-              (let ((thing (thing-at-point 'word)))
-                (if thing (substring-no-properties thing))))))
-        (setq classname (read-string "Class to find: " suggested-name))))
+  (unless (and (stringp classname) (not (string-empty-p classname)))
+    (let ((suggested-name
+           (or
+            (dcjava--class-or-qualified-member-name-at-point)
+            (let ((thing (thing-at-point 'word)))
+              (if thing (substring-no-properties thing))))))
+      (setq classname (read-string "Class to find: " suggested-name))))
 
   ;; this assumes cps and api_platform are sibling directories in the tree
   (let* ((wacapps-dir (dcjava/wacapps-dir))
          (api-platform-src-root (concat wacapps-dir "api_platform/"))
          (cps-src-root (concat wacapps-dir "cps/"))
-         (filename (and classname
-                        (or
+         (matches (and (stringp classname)
+                       (not (string-empty-p classname))
+                       (delete-dups
+                        (append
                          (dcjava--find-java-source-in-dir api-platform-src-root classname)
                          (dcjava--find-java-source-in-dir cps-src-root classname)))))
+         (filename (cond
+                    ((null matches) nil)
+                    ((= (length matches) 1) (car matches))
+                    (t (completing-read (format "Open source for %s: " classname)
+                                        matches nil t)))))
     (if filename
         (if (file-exists-p filename)
             (progn (find-file filename)
@@ -703,17 +666,19 @@ the shell find command. "
 
 
 (defun dcjava/wacapps-intelligently-open-file (partial-path)
-  "Find a source file in the wacpps tree based on PARTIAL-PATH which
+  "Find a source file in the wacapps tree based on PARTIAL-PATH which
 will be a fragment like java/com/apigee/keymanagement/util/ApiProduct.java .
 That happens to be in gateway/sw/services.  But this method will find it and
 open it."
-  (interactive "P")
+  (interactive (list nil))
   ;; prompt if not specified
-  (if (not partial-path)
-      (setq partial-path (read-string "Path to open: " nil)))
+  (unless (and (stringp partial-path) (not (string-empty-p partial-path)))
+    (setq partial-path (read-string "Path to open: " nil)))
 
   (let* ((basename (file-name-nondirectory partial-path))
-         (command (concat "rg --files " (dcjava/wacapps-dir) " --glob " basename))
+         (command (format "rg --files %s --glob %s"
+                          (shell-quote-argument (dcjava/wacapps-dir))
+                          (shell-quote-argument basename)))
          (file-list (split-string
                      (string-trim (shell-command-to-string command)) "\n" t)))
 
@@ -804,10 +769,9 @@ at the top of the source file."
           ))))
 
 (defun dcjava--latest-gformat-jar (&optional explicitly-provided-dir-to-search)
-  "Finds the latest jar for google-java-format.
-Searches DIR-TO-SEARCH for files matching google-java-format-*.jar and
-returns the
-last one according to lexicographic sort."
+  "Find the latest google-java-format jar.
+Searches EXPLICITLY-PROVIDED-DIR-TO-SEARCH (or `dcjava-location-of-gformat-jar')
+for files matching google-java-format-*.jar and returns the highest version."
   (let ((dir-to-search
          (or explicitly-provided-dir-to-search dcjava-location-of-gformat-jar)))
     (if (and dir-to-search (file-directory-p dir-to-search))
@@ -815,7 +779,7 @@ last one according to lexicographic sort."
                (directory-files dir-to-search t "^google-java-format-[0-9].+\\.jar$")))
           (if (null matching-candidates)
               nil
-            (let ((sorted-candidates (sort matching-candidates #'string<)))
+            (let ((sorted-candidates (sort matching-candidates #'string-version-lessp)))
               (car (last sorted-candidates))))))))
 
 (defun dcjava/gformat-command (&optional explicitly-provided-dir-to-search)
