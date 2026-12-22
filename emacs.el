@@ -4546,7 +4546,7 @@ counteracts that. "
   :defer t
   :load-path "~/elisp"
   :ensure nil
-  :commands (lorem-ipsum))
+  :commands (lorem-ipsum lorem-set-source-file lorem-ipsum-reset))
 
 ;;08.04.2003: Kai Großjohann
 (defun increment-number-at-point (amount)

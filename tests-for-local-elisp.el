@@ -42,6 +42,7 @@
 (require 'restclient)
 (require 'csharp-ts-mode-navigation)
 (require 'dcjava)
+(require 'lorem)
 
 ;;; dc-paths tests
 
@@ -1245,6 +1246,39 @@
                                 dc-dired-remote-base 'dc-dired-remote-history
                                 #'identity)
        :type 'user-error))))
+
+;;; lorem tests
+
+(ert-deftest dc-test/lorem-both-modes ()
+  "Generates random-word and verbatim-sentence paragraphs and errors on missing file."
+  (let ((tmp (make-temp-file "dc-test-lorem-" nil ".txt")))
+    (unwind-protect
+        (progn
+          (with-temp-file tmp
+            (insert "Alpha beta gamma delta.\n"
+                    "Epsilon zeta eta theta iota kappa lambda mu.\n"))
+          (let ((lorem-current-source-file tmp)
+                (lorem-text-list nil)
+                (lorem--word-pool nil)
+                (lorem--sentence-length-range nil))
+            (let ((lorem-generation-mode 'random-words))
+              (with-temp-buffer
+                (lorem-ipsum)
+                (should (equal lorem--sentence-length-range '(4 . 8)))
+                (should (string-match-p "\\`[A-Z].*\\.\\'" (buffer-string)))
+                (should-not (string-match-p "  " (buffer-string)))))
+            (let ((lorem-generation-mode 'verbatim-sentences))
+              (with-temp-buffer
+                (lorem-ipsum)
+                (should (or (string-search "Alpha beta gamma delta." (buffer-string))
+                            (string-search "Epsilon zeta eta theta iota kappa lambda mu."
+                                           (buffer-string))))))))
+      (when (file-exists-p tmp) (delete-file tmp))))
+  (let ((lorem-current-source-file "/nonexistent/lorem-missing.txt")
+        (lorem-text-list nil)
+        (lorem--word-pool nil)
+        (lorem--sentence-length-range nil))
+    (should-error (with-temp-buffer (lorem-ipsum)) :type 'user-error)))
 
 (provide 'tests-for-local-elisp)
 
