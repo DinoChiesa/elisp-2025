@@ -3360,9 +3360,7 @@ more information."
     ))
 
 (use-package csharp-ts-mode-navigation
-  :defer t
-  :after csharp-mode
-  :config (add-hook 'csharp-ts-mode-hook 'ctsn/setup))
+  :hook (csharp-ts-mode . ctsn/setup))
 
 (defun dino-maybe-eglot-reconnect ()
   "At least in emacs 29.4, when apheleia reformats a C# buffer it seems to

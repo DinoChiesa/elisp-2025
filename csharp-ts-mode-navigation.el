@@ -2,7 +2,7 @@
 ;;
 ;; Author: Dino Chiesa
 ;; Created: Sunday, 29 December 2024, 00:34
-;; Package-Requires: (csharp-ts-mode.el)
+;; Package-Requires: ((emacs "29.1"))
 ;; URL:
 ;; X-URL:
 ;; Version: 2024.12.29
@@ -12,7 +12,7 @@
 ;;; Commentary:
 
 ;; This package provides Code navigation fns for `csharp-ts-mode', built on
-;; `treesit-beginning-of-thing' and other treesit AST traversal functions.
+;; `treesit-beginning-of-thing' and `treesit-end-of-thing'.
 ;;
 ;; `csharp-ts-mode' is a treesitter mode, which means it will build an Abstract Syntax
 ;; Tree (AST) via treesit.el and a language-specific tree-sitter grammar. By linking the
@@ -23,136 +23,108 @@
 ;; To install, place this .el file in your load path and specify this in your init file:
 ;;
 ;; (use-package csharp-ts-mode-navigation
-;;     :after csharp-mode
-;;     :config (add-hook 'csharp-ts-mode-hook 'ctsn/setup))
+;;   :hook (csharp-ts-mode . ctsn/setup))
 ;;
-;; By default it sets up key bindings in csharp-ts-mode buffers:
+;; By default it configures `treesit-defun-type-regexp' (used by Emacs's built-in
+;; C-M-a / C-M-e defun navigation) to include lambdas as well as methods/types,
+;; and adds dedicated method/class bindings in `csharp-ts-mode' buffers:
 ;;
-;;   C-M-a   treesit-beginning-of-defun
-;;   C-M-e   treesit-end-of-defun
 ;;   C-<     ctsn/beginning-of-method
 ;;   C->     ctsn/end-of-method
 ;;   C-M-<   ctsn/beginning-of-class
 ;;   C-M->   ctsn/end-of-class
 
+;;; Code:
 
 (require 'treesit)
 
-(defun ctsn/navigate-to-thing (node-type-name &optional want-end)
-  "move to beginning or end of a prior thing with node-type of
-NODE-TYPE-NAME. Examples are \"method_declaration\",
-\"class_declaration\", \"block\", \"comment\", etc."
-  ;; strategy: find the node for the thing, move point to the beginning of it,
-  ;; then optionally move point to the end of it.
-  (let ((regexp node-type-name)
-        (treesit-defun-tactic 'top-level)) ;; unsure if necessary
-    (treesit-beginning-of-thing regexp 1) ;; 1 means one backward
+(defconst ctsn--method-node-types
+  '("method_declaration"
+    "constructor_declaration"
+    "local_function_statement")
+  "Tree-sitter node types for C# methods and local functions.")
 
-    ;; The AST is a tree of nodes. Given a node within the tree, a command can move
-    ;; point in the code buffer to the beginning or the end of that node very easily, by
-    ;; combining `goto-char' with `treesit-node-start' or `treesit-node-end'. But, using
-    ;; `treesit-beginning-of-thing' to navigate to a thing, does not give us the node we
-    ;; just navigated to. It just moves point.
+(defconst ctsn--class-node-types
+  '("class_declaration"
+    "struct_declaration"
+    "record_declaration"
+    "interface_declaration"
+    "enum_declaration")
+  "Tree-sitter node types for C# type declarations.")
 
-    ;; Callers that want to navigate to the END of the node at point must inquire,
-    ;; "what node is at point?"  There is a function `treesit-node-at' that tells us
-    ;; the node at a specified position.  But there may be more than one node starting
-    ;; at any given position. For example a method declaration, as well as the access
-    ;; modifier for the method (like "public"), both begin at the same position.
+(defconst ctsn--method-regexp
+  (concat "\\`" (regexp-opt ctsn--method-node-types) "\\'")
+  "Regexp matching C# method node types for method navigation commands.")
 
-    ;; The behavior of `treesit-node-at' is not documented, as far as I know, when the
-    ;; specified position denotes the beginning of multiple nodes. In this case it is
-    ;; not known which node will be returned.
+(defconst ctsn--class-regexp
+  (concat "\\`" (regexp-opt ctsn--class-node-types) "\\'")
+  "Regexp matching C# type declaration node types for class navigation commands.")
 
-    ;; This code presumes `treesit-node-at' returns either the thing, or a _descendant_
-    ;; of the thing.  In the case of a method_declaration, the descendant might be
-    ;; either a modifier (like public) or a type (like void). This code looks at the
-    ;; type of the starting node, and uses that if it matches NODE-TYPE-NAME, otherwise
-    ;; it traverses UP the AST to the first parent node with a type that matches
-    ;; NODE-TYPE-NAME, then moves point to the end of that matching node.
+(defconst ctsn--defun-regexp
+  (concat "\\`"
+          (regexp-opt (append '("lambda_expression")
+                              ctsn--method-node-types
+                              ctsn--class-node-types))
+          "\\'")
+  "Regexp matching C# defun node types for `C-M-a' / `C-M-e'.
+Includes `lambda_expression' intentionally so `C-M-a'/`C-M-e' step through
+lambdas as well as methods, while `C-<'/`C->' jump strictly between methods.")
+
+(defun ctsn/navigate-to-thing (node-type-regexp &optional want-end arg)
+  "Move to the beginning (or end if WANT-END) of a node matching NODE-TYPE-REGEXP.
+ARG is the repeat count (default 1), passed to `treesit-beginning-of-thing'
+or `treesit-end-of-thing'."
+  (let ((count (or arg 1)))
     (if want-end
-        (let* ((target-node-or-descendant (treesit-node-at (point)))
-               (target-node
-                (if (string= (treesit-node-type target-node-or-descendant) node-type-name)
-                    target-node-or-descendant
-                  (treesit-parent-until
-                   target-node-or-descendant
-                   (lambda (node)
-                     (string= (treesit-node-type node) node-type-name))))))
-          (if target-node
-              (goto-char (treesit-node-end target-node)))))))
+        (treesit-end-of-thing node-type-regexp count)
+      (treesit-beginning-of-thing node-type-regexp count))))
 
-(defun ctsn/beginning-of-method ()
-  "move to the beginning of the enclosing method. Compare to
-`treesit-beginning-of-defun', which moves to the beginning of the
-enclosing method OR to the beginning of a prior lambda expression.
-See also, `ctsn/end-of-method'."
-  (interactive)
-  (ctsn/navigate-to-thing  "method_declaration"))
+(defun ctsn/beginning-of-method (&optional arg)
+  "Move backward to the beginning of a method, constructor, or local function.
+With prefix ARG, do it that many times.  Unlike `treesit-beginning-of-defun',
+this skips lambda expressions.  See also `ctsn/end-of-method'."
+  (interactive "^p")
+  (ctsn/navigate-to-thing ctsn--method-regexp nil arg))
 
-(defun ctsn/end-of-method ()
-  "move to the end of the enclosing method. See also `ctsn/beginning-of-method',
-`ctsn/beginning-of-class', and `ctsn/end-of-class'."
-  (interactive)
-  (ctsn/navigate-to-thing "method_declaration" t))
+(defun ctsn/end-of-method (&optional arg)
+  "Move forward to the end of a method, constructor, or local function.
+With prefix ARG, do it that many times.  Skips lambda expressions.
+See also `ctsn/beginning-of-method', `ctsn/beginning-of-class', and
+`ctsn/end-of-class'."
+  (interactive "^p")
+  (ctsn/navigate-to-thing ctsn--method-regexp t arg))
 
-(defun ctsn/beginning-of-class ()
-  "move to beginning of the enclosing class. Compare to `ctsn/beginning-of-method'.
-See also `ctsn/end-of-class' and `ctsn/end-of-method'."
-  (interactive)
-  (ctsn/navigate-to-thing  "class_declaration"))
+(defun ctsn/beginning-of-class (&optional arg)
+  "Move backward to the beginning of a class, struct, record, interface, or enum.
+With prefix ARG, do it that many times.  See also `ctsn/end-of-class' and
+`ctsn/beginning-of-method'."
+  (interactive "^p")
+  (ctsn/navigate-to-thing ctsn--class-regexp nil arg))
 
-(defun ctsn/end-of-class ()
-  "move to the end of the enclosing class. See also `ctsn/beginning-of-class',
-`ctsn/beginning-of-method', and `ctsn/end-of-method'."
-  (interactive)
-  (ctsn/navigate-to-thing "class_declaration" t))
+(defun ctsn/end-of-class (&optional arg)
+  "Move forward to the end of a class, struct, record, interface, or enum.
+With prefix ARG, do it that many times.  See also `ctsn/beginning-of-class'
+and `ctsn/end-of-method'."
+  (interactive "^p")
+  (ctsn/navigate-to-thing ctsn--class-regexp t arg))
+
+(defvar csharp-ts-mode-map)
+
+(with-eval-after-load 'csharp-mode
+  (keymap-set csharp-ts-mode-map "C-<" #'ctsn/beginning-of-method)
+  (keymap-set csharp-ts-mode-map "C->" #'ctsn/end-of-method)
+  (keymap-set csharp-ts-mode-map "C-M-<" #'ctsn/beginning-of-class)
+  (keymap-set csharp-ts-mode-map "C-M->" #'ctsn/end-of-class))
 
 (defun ctsn/setup ()
-  "set up navigation functions and key bindings for same, for `csharp-ts-mode'."
-
-  ;; `treesit-defun-type-regexp' is a regexp that matches the node type (in the
-  ;; AST) of defun (==function) nodes. We can construe "function" to be "method"
-  ;; nodes or nodes that define lambda expressions.
-  ;;
-  ;; The following, and variations of the following, did not work for me, not
-  ;; sure why. I tried walking through the treesit code and could not make sense
-  ;; of what it was doing, or why this did not work.
-  ;;
-  ;;   (setq-local treesit-defun-type-regexp
-  ;;         "lambda_expression\\|method_declaration")
-
-  ;; There is a parameter_list within each lambda or method, so the following
-  ;; sort of works. Using this regexp and invoking `treesit-beginning-of-defun'
-  ;; will position the point at the beginning of the parameter list for either
-  ;; the enclosing method or the nearest upward sibling lambda.
-  (setq-local treesit-defun-type-regexp "parameter_list")
-
-  ;; To navigate this way, it is also required to set `treesit-defun-tactic'.
-  ;; `treesit-beginning-of-defun' seems to search only within the narrowed AST
-  ;; for the current line/item, for where point is. This is sort of mentioned in
-  ;; the treesit.el code comments, but I wasn't completely clear on how it
-  ;; is intended to work.
-  ;;
-  ;; Using 'top-level' here seems to tell treesit to widen its search out of the
-  ;; single statement to enclosing scopes. In practice with C#, this name
-  ;; "top-level" is a misnomer. It does not imply navigating only to "top level"
-  ;; constructs. The other option, and the default, is 'nested', which seems not
-  ;; very useful. With tactic='nested', if your point is on a comment and you
-  ;; invoke `treesit-beginning-of-defun' thinking you will navigate to the
-  ;; enclosing method, ... nothing happens.
-  (setq-local treesit-defun-tactic 'top-level)
-
-  ;; bindings for the basic treesit defun navigation fns
-  (local-set-key (kbd "C-M-a") 'treesit-beginning-of-defun)
-  (local-set-key (kbd "C-M-e") 'treesit-end-of-defun)
-
-  ;; bindings for the elaborated navigation fns
-  (local-set-key (kbd "C-<") 'ctsn/beginning-of-method)
-  (local-set-key (kbd "C->") 'ctsn/end-of-method)
-  (local-set-key (kbd "C-M-\<") 'ctsn/beginning-of-class)
-  (local-set-key (kbd "C-M-\>") 'ctsn/end-of-class)
-  )
+  "Configure tree-sitter defun navigation for `csharp-ts-mode'."
+  ;; Design decision (Option A): include `lambda_expression' in
+  ;; `treesit-defun-type-regexp' with the default `nested' tactic so C-M-a /
+  ;; C-M-e navigate lambdas as well as methods/types, while C-< / C-> jump
+  ;; strictly between methods (skipping lambdas).  Emacs 30+ automatically
+  ;; remaps `beginning-of-defun' / `end-of-defun' (C-M-a / C-M-e) to the
+  ;; treesit equivalents when `treesit-defun-type-regexp' is set.
+  (setq-local treesit-defun-type-regexp ctsn--defun-regexp))
 
 (provide 'csharp-ts-mode-navigation)
 

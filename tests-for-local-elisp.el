@@ -40,6 +40,7 @@
 (require 'dc-magit-gerrit)
 (require 'salted)
 (require 'restclient)
+(require 'csharp-ts-mode-navigation)
 
 ;;; dc-paths tests
 
@@ -1122,6 +1123,58 @@
     (goto-char (point-max))
     (restclient-jump-prev)
     (should (= (point) (point-min)))))
+
+;;; csharp-ts-mode-navigation tests
+
+(ert-deftest dc-test/ctsn-method-and-lambda-navigation ()
+  "Option A defun nav steps through lambdas; method nav skips lambdas and advances."
+  (skip-unless (and (fboundp 'treesit-language-available-p)
+                    (treesit-language-available-p 'c-sharp)))
+  (with-temp-buffer
+    (insert "namespace Demo {\n"
+            "  public class Outer {\n"
+            "    public int FirstMethod(int x) {\n"
+            "      var a = x;\n"
+            "      Func<int, int> f = (int n) => {\n"
+            "        var r = n * 2;\n"
+            "        return r;\n"
+            "      };\n"
+            "      return a;\n"
+            "    }\n"
+            "    public int SecondMethod() => 42;\n"
+            "    public class Inner {\n"
+            "      public void InnerMethod() {}\n"
+            "    }\n"
+            "  }\n"
+            "}\n")
+    (let ((csharp-ts-mode-hook '(ctsn/setup))
+          (treesit-font-lock-level 1))
+      (csharp-ts-mode))
+    ;; Inside lambda: C-M-a / C-M-e land on lambda, C-< / C-> skip to FirstMethod.
+    (goto-char (point-min))
+    (search-forward "var r =")
+    (should (equal (treesit-add-log-current-defun) "Outer.FirstMethod"))
+    (treesit-beginning-of-defun)
+    (should (= (line-number-at-pos) 5))
+    (search-forward "var r =")
+    (treesit-end-of-defun)
+    (should (= (line-number-at-pos) 8))
+    (goto-char (point-min))
+    (search-forward "var r =")
+    (ctsn/beginning-of-method)
+    (should (= (line-number-at-pos) 3))
+    (ctsn/end-of-method)
+    (should (= (line-number-at-pos) 10))
+    ;; Second call to ctsn/end-of-method advances to SecondMethod (does not get stuck).
+    (ctsn/end-of-method)
+    (should (= (line-number-at-pos) 11))
+    ;; Nested class: repeated ctsn/end-of-class advances from Inner to Outer.
+    (goto-char (point-min))
+    (search-forward "InnerMethod")
+    (ctsn/end-of-class)
+    (should (= (line-number-at-pos) 14))
+    (ctsn/end-of-class)
+    (should (= (line-number-at-pos) 15))))
 
 (provide 'tests-for-local-elisp)
 
