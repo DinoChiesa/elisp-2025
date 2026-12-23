@@ -119,9 +119,9 @@ Sorts alphabetically, but places comments and empty lines at the end."
     (insert sorted-text)))
 
 (defun dccsharp/sort-using-statements ()
-  "sorts the using statements in a file. This is sort-of not
-super useful, as csharpier includes this function implicitly,
-and apheleia-mode runs csharpier on save."
+  "Sort the `using' directives at the top of the current C# buffer.
+CSharpier does not reorder `using' directives, and `csharp-ls' does
+not always expose an organize-imports code action."
   (interactive)
   (save-excursion
     (goto-char (point-min))

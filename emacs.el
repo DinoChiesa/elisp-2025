@@ -539,6 +539,14 @@
   (corfu-popupinfo-mode 1)
   (setq corfu-popupinfo-delay '(0.5 . 0.2)))
 
+(use-package corfu-terminal
+  ;; display corfu popups in terminal emacs
+  :when (not (display-graphic-p))
+  :ensure t
+  :after corfu
+  :config
+  (corfu-terminal-mode 1))
+
 (use-package indent-bars
   ;; helpful for yaml, elisp, json and etc.
   :defer 19
@@ -775,11 +783,7 @@
   :ensure t
   ;;:defer t
   :bind (:map global-map
-         ("C-c ?" . consult-line))
-  :config
-  ;; 20251214-1130 - I forget what this does and why I added it.
-  (setq completion-in-region-function #'consult-completion-in-region)
-  )
+         ("C-c ?" . consult-line)))
 
 (use-package electric-operator
   ;; for smart insertion of ++ and == and += etc, replaces smart-op.
@@ -2594,6 +2598,7 @@ more information."
   (abbrev-mode 1)
   (auto-revert-mode 1)
   (display-line-numbers-mode)
+  (electric-pair-local-mode 1)
   (setq show-trailing-whitespace t))
 
 (add-hook 'prog-mode-hook 'dino-prog-mode-hook-fn)
@@ -2902,281 +2907,55 @@ more information."
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; csharp mode
+;; csharp mode (tree-sitter; classic cc-mode config lives in
+;; `csharp-classic-config.el' and autoloads on `M-x csharp-mode')
 
-;; 20250629-1039 - I am not sure, but I think csharpier and eglot
-;; kinda solve this formatting thing, and I probably don't need this.
-;; Need to test it.
-(c-add-style
- "myC#Style"
- '("C#"  ; this must be defined elsewhere
-   (c-basic-offset . 4)
-   (c-echo-syntactic-information-p . t)
-   (c-comment-only-line-offset . (0 . 0))
-   (c-offsets-alist . ((c                     . c-lineup-C-comments)
-                       (namespace-open        . 0)
-                       (namespace-close       . 0)
-                       (innamespace           . +)
-                       (class-open            . 0)
-                       (class-close           . 0)
-                       (inclass               . +)
-                       (block-open            . 0)  ;; eg, open a block under a function name or if stmt;
-                       ;; want this to be flush with prev line.
-                       (arglist-cont          . +)
-                       (substatement-open     . 0)  ;; I think this is for a try {} or if{} or etc. why this is not block open, I don't know!
-                       (defun-open            . 0)  ;; method defn? (but no!)
-                       (defun-block-intro     . +)  ;;0 ; block within a function????
-                       (inline-open           . 0)  ;; eg, opening a function? ??
-                       (statement-block-intro . +)  ;; unknown what this is
-                       (brace-list-open       . 0)  ;; list open (like an enum, array initializer)
-                       (brace-list-intro      . +)  ;; first item in the list
-                       (brace-list-entry      . 0)  ;; subsequent items in the list
-                       (brace-list-close      . 0)  ;; list close
-                       (cpp-macro             . (csharp-lineup-region 0))    ;; align region/endregion
-                       ;;(cpp-macro             . (csharp-lineup-if-and-region 0))    ;; align region/endregion and if/else/endif
-                       (statement-cont        . (dinoch-csharp-lineup-string-continuations +))
-                       ))
-   ))
-
-
-;; Aligns long strings broken across multiple lines.
-;; Also aligns attributes preceding methods or classes,
-;; and aligns the lines following attributes.
-;; need this in the styles list:
-;;      (statement-cont . (dinoch-csharp-lineup-string-cont +))
-(defun dinoch-csharp-lineup-string-continuations (langelem)
-  "Like `c-lineup-string-cont' but works with csharp string continuations."
-  (let ((original-point (point))
-        (string-decl-regex
-         (concat "\\(\\(public\\|private\\|protected\\)[ \t\n\r\f\v]+\\)?"
-                 "\\(string\\|var\\)[ \t\n\r\f\v]+"
-                 "\\([[:alpha:]_][[:alnum:]_]*\\)"
-                 "[ \t\n\r\f\v]*"
-                 "="
-                 "[ \t\n\r\f\v]*"
-                 "@?\""
-                 )))
-
-    (save-excursion
-
-      (cond
-       ;; Case 1: declaration of a literal string.
-       ((progn
-          (goto-char (cdr langelem))
-          (looking-at string-decl-regex))
-        (goto-char (1- (match-end 0)))
-        (vector (current-column)))
-
-       ;; Case 2a: declaration of a literal string, not at the top of the class.
-       ;;          on the first line of the continuation, or where the previous
-       ;;          line of the continuation begins with an immediate string.
-       ;;
-       ;; Like this:
-       ;;
-       ;;   void Method1()
-       ;;   {
-       ;;   }
-       ;;
-       ;;   private string Foo = "djdkdj" +
-       ;;
-       ;;
-       ;; For some reason, cc-mode gives us the langelem that belongs to the
-       ;; Method1, not to Foo.??
-       ;;
-       ;; So, hack it.
-       ;;
-       ((progn
-          (goto-char original-point)
-          (back-to-indentation)
-          (c-backward-syntactic-ws)
-          (back-to-indentation)
-          (or
-           (looking-at string-decl-regex)
-           (looking-at "@?\"")))
-
-        (goto-char (if (eq (char-after (match-beginning 0)) ?@)
-                       (match-beginning 0)
-                     (1- (match-end 0))))
-        (vector (current-column)))
-
-
-       ;; Case 2b: declaration of a literal string, not at the top of the class,
-       ;;          where the previous line of the continuation begins with
-       ;;          a symbol name or an integer.
-       ;;
-       ;; Like this:
-       ;;
-       ;;   void Method1()
-       ;;   {
-       ;;   }
-       ;;
-       ;;   private string Foo = "djdkdj" +
-       ;;                        "zoweee" +
-       ;;
-       ((progn
-          (goto-char original-point)
-          (back-to-indentation)
-          (c-backward-syntactic-ws)
-          (back-to-indentation)
-          (or
-           (looking-at "\\([[:alpha:]_][[:alnum:]_]*\\)[ \t\n\r\f\v]*\\+")
-           (looking-at "\\([0-9]+\\)[ \t\n\r\f\v]*\\+")))
-
-        (goto-char (match-beginning 0))
-        (vector (current-column)))
-
-
-       ;; case 3: use of a literal string
-       ((progn
-          (goto-char (cdr langelem))
-          (looking-at "@?\""))
-        (goto-char (match-beginning 0))
-        (vector (current-column)))
-
-       ;;        ;; case 4: everything else
-       ;;        ;; If neither matches, then check if preceding line is an attribute.
-       ;;        ;; If yes, then indent properly.  If not, then return nil, so the next
-       ;;        ;; line-up fn will be invoked.
-       ;;        (t
-       ;;
-       ;;         (progn
-       ;;           (goto-char original-point)
-       ;;           ;; go to the indentation of the previous line
-       ;;           (c-backward-syntactic-ws)
-       ;;           (back-to-indentation)
-       ;;           ;; is it an attribute?
-       ;;           (cond
-       ;;            ((looking-at "\\[")
-       ;;             (vector (- (c-point 'boi) (c-point 'bol) )))
-       ;;
-       ;;            ;; not an attribute
-       ;;            (t nil))))
-
-       (t nil)
-       ))))
-
-
-;; more for hideshow.el
-(with-eval-after-load 'hideshow
-  (unless (assoc 'csharp-ts-mode hs-special-modes-alist)
-    (push '(csharp-ts-mode
-            "{"
-            "}"
-            "/[*/]"
-            forward-sexp
-            hs-c-like-adjust-block-beginning)
-          hs-special-modes-alist)))
-
-
-
-(defun dino-csharp-mode-fn ()
-  "function that runs when csharp-mode is initialized for a buffer."
-  (c-set-style "myC#Style")
-  (setq c-basic-offset 2) ;; width of one indent level
-  (apheleia-mode)
-
-  ;; for skeleton stuff
-  (setq-local skeleton-pair t)
-
-  (yas-minor-mode)
-  (show-paren-mode 1)
-  ;;(hl-line-mode 1)
-
-  (require 'flycheck)
-  (flycheck-mode)
-  ;; (flycheck-select-checker 'csharp)
-
-  ;; for hide/show support
-  (hs-minor-mode 1)
-  (setq hs-isearch-open t)
-
-  ;; never convert leading spaces to tabs:
-  ;; (setting this variable automatically makes it local)
-  (setq indent-tabs-mode nil)
-
-  (message "dino-csharp-mode-fn: done."))
-
-(defun dino-csharpier-buffer ()
-  "run csharpier on the current buffer."
-  (interactive)
-  (let ((command
-         (if (eq system-type 'windows-nt)
-             "dotnet csharpier --write-stdout"
-           "dotnet-csharpier"))
-        (orig-point (point)))
-    (message "dino-csharpier-buffer command: %s" command)
-    (dc-edit/shell-command-on-buffer command)
-    (goto-char orig-point)))
-
+(when (version< emacs-version "31.1") ;; Emacs 31.1+ supports tree-sitter modes natively
+  (with-eval-after-load 'hideshow
+    (unless (assoc 'csharp-ts-mode hs-special-modes-alist)
+      ;; in emacs 30.2, the default hs-special-modes-alist includes entries for
+      ;; c-ts-mode and java-ts-mode, but omits csharp-ts-mode, so add it.
+      (push '(csharp-ts-mode
+              "{"
+              "}"
+              "/[*/]"
+              forward-sexp
+              hs-c-like-adjust-block-beginning)
+            hs-special-modes-alist))))
 
 (defun dino-csharp-ts-mode-fn ()
   "function that runs when csharp-ts-mode is initialized for a buffer."
-
-  ;;(turn-on-font-lock) ;; apparently no longer needed with TS
   (setq c-basic-offset 4) ;; width of one indent level
   (setq tab-width 4) ;; this variable is used by `eglot-format'
-  (setq show-trailing-whitespace t)
   (apheleia-mode)
 
-  ;; I am pretty sure eglot will work only locally.
   (when (not (file-remote-p default-directory))
     (eglot-ensure))
-
-  ;; 20241229-1756
-  (electric-pair-local-mode 1)
+  ;; (require 'flycheck) ;; eglot uses flymake
 
   (require 'yasnippet)
   (yas-minor-mode)
-  (show-paren-mode 1)
-  ;;(hl-line-mode 1)
 
-  ;; 20241228-0619
-  ;; Like all TS modes, csharp-ts-mode relies on flyMAKE, not flycheck.
-  ;; So I think I should disable this for now.
-  ;; (require 'flycheck)
-  ;; (flycheck-mode)
-  ;;         (flycheck-select-checker 'csharp)
-
-  ;; for hide/show support
   (require 'hideshow)
   (hs-minor-mode 1)
   (setq hs-isearch-open t)
-
-  ;; never convert leading spaces to tabs:
-  ;; (setting this variable automatically makes it local)
-  (setq indent-tabs-mode nil)
+  (setq indent-tabs-mode nil)   ;; never convert leading spaces to tabs:
 
   (add-hook 'before-save-hook 'delete-trailing-whitespace nil t)
   (message "dino-csharp-ts-mode-fn: done."))
 
 (use-package csharp-mode
   :ensure nil
+  :init
+  ;; in case I want to use csharp-mode (no treesitter):
+  (autoload 'dino-csharp-mode-fn "csharp-classic-config")
   :hook ((csharp-mode . dino-csharp-mode-fn)
          (csharp-ts-mode . dino-csharp-ts-mode-fn))
-  :bind (:map csharp-mode-map
+  :bind (:map csharp-ts-mode-map
          ("ESC C-R" . indent-region)
          ("ESC #"   . dc-edit/indent-buffer)
          ("C-c C-w" . compare-windows)
-         ;; TODO: consider relying on electric-pair
-         ("<"       . skeleton-pair-insert-maybe)
-         ("("       . skeleton-pair-insert-maybe)
-         ("["       . skeleton-pair-insert-maybe)
-         ;; insert a pair of quotes
-         ("\""      . dc-edit/insert-paired-quotes)
-         ("'"       . dc-edit/insert-paired-quotes)
-         ;; these allow typeover of matching brackets
-         (">"       . dc-edit/skeleton-pair-end)
-         (")"       . dc-edit/skeleton-pair-end)
-         ("]"       . dc-edit/skeleton-pair-end)
-         ;; with point inside the block, use these keys to hide/show
-         ("C-c >"   . hs-hide-block)
-         ("C-c <"   . hs-show-block)
-         :map csharp-ts-mode-map
-         ("C-<tab>" . completion-at-point)
-         ("ESC C-R" . indent-region)
-         ("ESC #"   . dc-edit/indent-buffer)
-         ("C-c C-w" . compare-windows)
-         ("C-c C-g" . dino-csharpier-buffer)
+         ("C-c C-g" . apheleia-format-buffer)
          ("C-x C-e" . compile)
          ("C-c C-i" . dccsharp/auto-add-using)
          ("C-c e"   . refactor)
@@ -3190,36 +2969,36 @@ more information."
 
   ;; 20250126-1013 - adjustments for indentation.
   ;; Discover these with treesit-explore-mode .
-  ;; This one is for the open curly for the using statement.
+  ;;
+  ;; For the open curly after the using statement.
   ;; (The using _directive_ (for import at top of file) is different.)
   (setf (cdr (car csharp-ts-mode--indent-rules))
         (cons
          '((parent-is "using_statement") parent-bol 0)
          (cdr (car csharp-ts-mode--indent-rules))))
-  ;; This rule is for the opening curly brace on anonymous lambdas, when the
+  ;; For the opening curly brace on anonymous lambdas, when the
   ;; open curly is on a new line.
   (setf (cdr (car csharp-ts-mode--indent-rules))
         (cons
          '((parent-is "lambda_expression") parent-bol 0)
          (cdr (car csharp-ts-mode--indent-rules))))
-  ;; 20250223-1328 - this may not be necessary in emacs 30.1; bears further testing.
-  ;; (if (fboundp 'apheleia-mode)
-  ;;     (add-hook 'apheleia-post-format-hook #'dino-maybe-eglot-reconnect))
   )
 
 (use-package csharp-ts-mode-navigation
   :hook (csharp-ts-mode . ctsn/setup))
 
-(defun dino-maybe-eglot-reconnect ()
-  "At least in emacs 29.4, when apheleia reformats a C# buffer it seems to
-  confuse the language server. This function will force a reconnect in
-  that case. This is overkill and slow, but I have not yet figured out a way
-  around it."
-  (when (and
-         (or (eq major-mode 'csharp-mode) (eq major-mode 'csharp-ts-mode))
-         (eglot-managed-p))
-    (eglot-reconnect (eglot--current-server-or-lose))
-    ))
+;; 20261223 - on emacs 30.1, this seems to not be such a problem.
+;;
+;; (defun dino-maybe-eglot-reconnect ()
+;;   "At least in emacs 29.4, when apheleia reformats a C# buffer it seems to
+;;   confuse the language server. This function will force a reconnect in
+;;   that case. This is overkill and slow, but I have not yet figured out a way
+;;   around it."
+;;   (when (and
+;;          (or (eq major-mode 'csharp-mode) (eq major-mode 'csharp-ts-mode))
+;;          (eglot-managed-p))
+;;     (eglot-reconnect (eglot--current-server-or-lose))
+;;     ))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Compile
@@ -3688,7 +3467,6 @@ Does not consider word syntax tables.
   (eglot-ensure) ;; eglot will use "pyright". Installing basedpyright satisfies this.
 
   (yas-minor-mode)
-  (show-paren-mode 1)
 
   ;; FYI: `flymake-show-buffer-diagnostics' will show which program is generating
   ;; warning messages. Eg basedpyright etc.  Add notations like # pyright:
