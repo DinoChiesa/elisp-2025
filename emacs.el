@@ -2549,7 +2549,6 @@ more information."
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Dired mode
 ;;
-
 (defun dino-dired-mode-hook-fn ()
   (dc-dired/sort-cycle "t") ;; on init, sort by time
   (auto-revert-mode 1))
@@ -2558,6 +2557,7 @@ more information."
   :ensure nil
   :hook (dired-mode . dino-dired-mode-hook-fn)
   :bind (:map dired-mode-map
+         ("C-x M-o" . dired-omit-mode) ;; hide some extensions, eg .elc
          ("C-c C-g" . dc-dired/kill-new-file-contents)
          ("C-c C-c" . dc-dired/copy-file-to-dir-in-other-window)
          ("C-c C-m" . dc-dired/move-file-to-dir-in-other-window)
@@ -2588,26 +2588,8 @@ more information."
          ("/" . dired-narrow)))
 
 
-
-(defun dino-toggle-enriched-view ()
-  "Toggle between rendered enriched text and raw markup in the current buffer."
-  (interactive)
-  (cond
-   ;; If enriched-mode is ON, we want to show raw markup
-   (enriched-mode
-    (format-encode-buffer 'text/enriched)
-    (enriched-mode -1)
-    (set-buffer-modified-p nil) ; Optional: prevent immediate save prompt
-    (message "Showing raw markup"))
-   ;; If enriched-mode is OFF, we want to render the markup
-   (t
-    (format-decode-buffer 'text/enriched)
-    (enriched-mode 1)
-    (message "Showing rendered view"))))
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Prog mode - general
-
 (defun dino-prog-mode-hook-fn ()
   (abbrev-mode 1)
   (auto-revert-mode 1)
@@ -2619,7 +2601,6 @@ more information."
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Text mode
-
 (defun dino-text-mode-hook-fn ()
   (auto-fill-mode 1)
   (abbrev-mode 1)
@@ -2638,7 +2619,6 @@ more information."
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; C mode  (common)
-
 (defun dino-c-mode-common-hook-fn ()
   (cond
    (window-system

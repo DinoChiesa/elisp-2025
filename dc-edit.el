@@ -16,7 +16,8 @@
 ;; - Paired-quote / bracket typeover helpers.
 ;; - Word casing (`camelCase' <-> `snake_case') and word/line sorting.
 ;; - External buffer formatters (`shfmt', `nclfmt', `gclfmt').
-;; - Random string generation and comment-header metadata extraction.
+;; - Random string generation, enriched-text view toggle, and comment-header
+;;   metadata extraction.
 ;;
 
 ;;; Code:
@@ -26,6 +27,8 @@
 (require 'subr-x)
 (require 'sort)
 (require 'url-util)
+
+(defvar enriched-mode)
 
 ;;; Filename insertion and replacement
 
@@ -489,6 +492,22 @@ If LINE-LIMIT is 0, searches the entire buffer."
             (buffer-substring-no-properties
              (match-beginning 1)
              (match-end 1))))))))
+
+(defun dc-edit/toggle-enriched-view ()
+  "Toggle between rendered enriched text and raw markup in the current buffer."
+  (interactive)
+  (cond
+   ;; If enriched-mode is ON, we want to show raw markup
+   (enriched-mode
+    (format-encode-buffer 'text/enriched)
+    (enriched-mode -1)
+    (set-buffer-modified-p nil) ; Optional: prevent immediate save prompt
+    (message "Showing raw markup"))
+   ;; If enriched-mode is OFF, we want to render the markup
+   (t
+    (format-decode-buffer 'text/enriched)
+    (enriched-mode 1)
+    (message "Showing rendered view"))))
 
 (provide 'dc-edit)
 
