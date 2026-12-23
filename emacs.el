@@ -3071,95 +3071,30 @@ more information."
 
 (defun dino-csharp-mode-fn ()
   "function that runs when csharp-mode is initialized for a buffer."
-  (cond (window-system
-         (turn-on-font-lock)
-         (c-set-style "myC#Style")
-         (setq c-basic-offset 2) ;; width of one indent level
-         (apheleia-mode)
-         (message "setting local key bindings....")
+  (c-set-style "myC#Style")
+  (setq c-basic-offset 2) ;; width of one indent level
+  (apheleia-mode)
 
-         (keymap-local-set "ESC C-R"  #'indent-region)
-         (keymap-local-set "ESC #"    #'dc-edit/indent-buffer)
-         (keymap-local-set "C-c C-w"  #'compare-windows)
+  ;; for skeleton stuff
+  (setq-local skeleton-pair t)
 
-         (keymap-local-set "C-c C-y" #'csharp-show-syntax-table-prop)
-         (keymap-local-set "C-c C-h" #'csharp-show-parse-state)
+  (yas-minor-mode)
+  (show-paren-mode 1)
+  ;;(hl-line-mode 1)
 
-         (keymap-local-set "C-<"   #'csharp-move-back-to-beginning-of-defun)
-         (keymap-local-set "C->"   #'csharp-move-fwd-to-end-of-defun)
+  (require 'flycheck)
+  (flycheck-mode)
+  ;; (flycheck-select-checker 'csharp)
 
-         ;; 20241228-2146 - this worked at one point. Not sure if still works.
-         (keymap-local-set "C-M-<" #'csharp-move-back-to-beginning-of-class)
-         (keymap-local-set "C-M->" #'csharp-move-fwd-to-end-of-class)
+  ;; for hide/show support
+  (hs-minor-mode 1)
+  (setq hs-isearch-open t)
 
-         ;; TODO: consider relying on electric-pair
-         (keymap-local-set "<" #'skeleton-pair-insert-maybe)
-         (keymap-local-set "(" #'skeleton-pair-insert-maybe)
-         (keymap-local-set "[" #'skeleton-pair-insert-maybe)
+  ;; never convert leading spaces to tabs:
+  ;; (setting this variable automatically makes it local)
+  (setq indent-tabs-mode nil)
 
-         ;; insert a pair of quotes
-         (keymap-local-set "\"" #'dc-edit/insert-paired-quotes)
-         (keymap-local-set "'"  #'dc-edit/insert-paired-quotes)
-
-         ;; these allow typeover of matching brackets
-         (keymap-local-set ">" #'dc-edit/skeleton-pair-end)
-         (keymap-local-set ")" #'dc-edit/skeleton-pair-end)
-         (keymap-local-set "]" #'dc-edit/skeleton-pair-end)
-
-         ;;(local-set-key (kbd "{") 'skeleton-pair-insert-maybe)
-
-         ;; Default to auto-indent on Enter
-         ;;(define-key csharp-mode-map [(control j)] 'newline)
-         ;;(define-key csharp-mode-map [(control m)] 'newline-and-indent)
-
-         ;;(define-key csharp-mode-map [return] 'newline-and-indent)
-
-         ;; for skeleton stuff
-         (set (make-local-variable 'skeleton-pair) t)
-
-         (yas-minor-mode)
-         (show-paren-mode 1)
-         ;;(hl-line-mode 1)
-
-         (require 'flycheck)
-         (flycheck-mode)
-         ;;         (flycheck-select-checker 'csharp)
-
-         ;; for hide/show support
-         (hs-minor-mode 1)
-         (setq hs-isearch-open t)
-
-         ;; with point inside the block, use these keys to hide/show
-         (keymap-local-set "C-c >"  #'hs-hide-block)
-         (keymap-local-set "C-c <"  #'hs-show-block)
-
-         ;; never convert leading spaces to tabs:
-         ;; (setting this variable automatically makes it local)
-         (setq indent-tabs-mode nil)
-
-         ;; ;; dino's C# code completion
-         ;;(require 'csharp-completion)
-         ;; ;;(csharp-analysis-get-analysis)
-
-         ;; the imenu stuff doesn't perform well; impractical
-         (setq csharp-want-imenu nil)
-
-         ;; Sun, 08 Apr 2012  15:09
-         ;; I had trouble setting csharp as a ac-source.
-         ;; it works fine with cscomp popping the completion menu.
-         ;; (require 'auto-complete-config)
-         ;; (auto-complete-mode 1)
-         ;; ;; require an auto-complete key, instead of
-         ;; ;; doing it automatically.
-         ;; (setq ac-auto-start nil)
-         ;; ;;(setq ac-auto-start 2)  ;;or 3?
-         ;;(local-set-key "\M-\\"   'ac-complete-csharp)
-
-         (keymap-local-set "M-\\" #'cscomp-complete-at-point)
-         ;;(local-set-key "\M-\\"   'cscomp-complete-at-point-menu)
-         (keymap-local-set "M-."  #'cscomp-complete-at-point-menu)
-         (message "dino-csharp-mode-fn: done.")
-         )))
+  (message "dino-csharp-mode-fn: done."))
 
 (defun dino-csharpier-buffer ()
   "run csharpier on the current buffer."
@@ -3185,21 +3120,7 @@ more information."
 
   ;; I am pretty sure eglot will work only locally.
   (when (not (file-remote-p default-directory))
-    (eglot-ensure)
-    (keymap-local-set "C-<tab>"  #'completion-at-point)
-    )
-
-  (message "setting local key bindings....")
-  (keymap-local-set "ESC C-R"  #'indent-region)
-  (keymap-local-set "ESC #"    #'dc-edit/indent-buffer)
-  (keymap-local-set "C-c C-w"  #'compare-windows)
-  (keymap-local-set "C-c C-g"  #'dino-csharpier-buffer)
-  (keymap-local-set "C-x C-e"  #'compile)
-
-  (require 'dccsharp)
-  (keymap-local-set "C-c C-i"  #'dccsharp/auto-add-using)
-  (keymap-local-set "C-c e"    #'refactor)
-  (keymap-local-set "C-c C-s"  #'dccsharp/sort-using-statements)
+    (eglot-ensure))
 
   ;; 20241229-1756
   (electric-pair-local-mode 1)
@@ -3221,45 +3142,70 @@ more information."
   (hs-minor-mode 1)
   (setq hs-isearch-open t)
 
-  ;; with point inside the block, use these keys to hide/show
-  (keymap-local-set "C-c >"  #'hs-hide-block)
-  (keymap-local-set "C-c <"  #'hs-show-block)
-
   ;; never convert leading spaces to tabs:
   ;; (setting this variable automatically makes it local)
   (setq indent-tabs-mode nil)
-  ;; the imenu stuff doesn't perform well; impractical
-  (setq csharp-want-imenu nil)
-
-  (message "dino-csharp-ts-mode-fn: done.")
 
   (add-hook 'before-save-hook 'delete-trailing-whitespace nil t)
+  (message "dino-csharp-ts-mode-fn: done."))
+
+(use-package csharp-mode
+  :ensure nil
+  :hook ((csharp-mode . dino-csharp-mode-fn)
+         (csharp-ts-mode . dino-csharp-ts-mode-fn))
+  :bind (:map csharp-mode-map
+         ("ESC C-R" . indent-region)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c C-w" . compare-windows)
+         ;; TODO: consider relying on electric-pair
+         ("<"       . skeleton-pair-insert-maybe)
+         ("("       . skeleton-pair-insert-maybe)
+         ("["       . skeleton-pair-insert-maybe)
+         ;; insert a pair of quotes
+         ("\""      . dc-edit/insert-paired-quotes)
+         ("'"       . dc-edit/insert-paired-quotes)
+         ;; these allow typeover of matching brackets
+         (">"       . dc-edit/skeleton-pair-end)
+         (")"       . dc-edit/skeleton-pair-end)
+         ("]"       . dc-edit/skeleton-pair-end)
+         ;; with point inside the block, use these keys to hide/show
+         ("C-c >"   . hs-hide-block)
+         ("C-c <"   . hs-show-block)
+         :map csharp-ts-mode-map
+         ("C-<tab>" . completion-at-point)
+         ("ESC C-R" . indent-region)
+         ("ESC #"   . dc-edit/indent-buffer)
+         ("C-c C-w" . compare-windows)
+         ("C-c C-g" . dino-csharpier-buffer)
+         ("C-x C-e" . compile)
+         ("C-c C-i" . dccsharp/auto-add-using)
+         ("C-c e"   . refactor)
+         ("C-c C-s" . dccsharp/sort-using-statements)
+         ;; with point inside the block, use these keys to hide/show
+         ("C-c >"   . hs-hide-block)
+         ("C-c <"   . hs-show-block))
+  :config
+  (require 'compile)
+  (require 'dccsharp)
+
+  ;; 20250126-1013 - adjustments for indentation.
+  ;; Discover these with treesit-explore-mode .
+  ;; This one is for the open curly for the using statement.
+  ;; (The using _directive_ (for import at top of file) is different.)
+  (setf (cdr (car csharp-ts-mode--indent-rules))
+        (cons
+         '((parent-is "using_statement") parent-bol 0)
+         (cdr (car csharp-ts-mode--indent-rules))))
+  ;; This rule is for the opening curly brace on anonymous lambdas, when the
+  ;; open curly is on a new line.
+  (setf (cdr (car csharp-ts-mode--indent-rules))
+        (cons
+         '((parent-is "lambda_expression") parent-bol 0)
+         (cdr (car csharp-ts-mode--indent-rules))))
+  ;; 20250223-1328 - this may not be necessary in emacs 30.1; bears further testing.
+  ;; (if (fboundp 'apheleia-mode)
+  ;;     (add-hook 'apheleia-post-format-hook #'dino-maybe-eglot-reconnect))
   )
-
-(eval-after-load "csharp-mode"
-  '(progn
-    (require 'compile)
-    (add-hook 'csharp-mode-hook 'dino-csharp-mode-fn)
-    (add-hook 'csharp-ts-mode-hook 'dino-csharp-ts-mode-fn)
-
-    ;; 20250126-1013 - adjustments for indentation.
-    ;; Discover these with treesit-explore-mode .
-    ;; This one is for the open curly for the using statement.
-    ;; (The using _directive_ (for import at top of file) is different.)
-    (setf (cdr (car csharp-ts-mode--indent-rules))
-          (cons
-           '((parent-is "using_statement") parent-bol 0)
-           (cdr (car csharp-ts-mode--indent-rules))))
-    ;; This rule is for the opening curly brace on anonymous lambdas, when the
-    ;; open curly is on a new line.
-    (setf (cdr (car csharp-ts-mode--indent-rules))
-          (cons
-           '((parent-is "lambda_expression") parent-bol 0)
-           (cdr (car csharp-ts-mode--indent-rules))))
-    ;; 20250223-1328 - this may not be necessary in emacs 30.1; bears further testing.
-    ;; (if (fboundp 'apheleia-mode)
-    ;;     (add-hook 'apheleia-post-format-hook #'dino-maybe-eglot-reconnect))
-    ))
 
 (use-package csharp-ts-mode-navigation
   :hook (csharp-ts-mode . ctsn/setup))
