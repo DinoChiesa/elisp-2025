@@ -117,6 +117,14 @@
 (set-default-coding-systems 'utf-8)
 (set-selection-coding-system 'utf-8)
 (set-locale-environment "en.UTF-8")
+
+;; To change the coding system of a visited file,
+;; `C-x RET r utf-8-with-signature RET'.
+;; `C-x RET r utf-8-dos RET'.
+;; `C-x RET r utf-8-unix RET'.
+;;
+;; Try  M-x list-coding-systems   ... to see a list
+;;
 (prefer-coding-system 'utf-8)
 
 
@@ -4807,14 +4815,6 @@ Enable `recentf-mode' if it isn't already."
 
 ;; ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; settings that apply for all modes
-
-;; To change the coding system of a visited file,
-;; `C-x RET r utf-8-with-signature RET'.
-;;
-;; Try  M-x list-coding-systems   ... to see a list
-;;
-(if (coding-system-p 'utf-8-auto)
-    (prefer-coding-system 'utf-8-auto)) ;; unicode
 
 (setq electric-pair-pairs '(
                             (?\" . ?\")
