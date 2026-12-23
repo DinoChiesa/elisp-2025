@@ -1689,7 +1689,7 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
          ("\\.css\\'"                           . css-ts-mode)
          ("\\.\\(bashrc\\|profile\\|bash_aliases\\|bash_functions\\|bash_logout\\)\\'"  . bash-ts-mode)
          ("\\.\\(php\\|module\\)\\'"            . php-mode)
-         ("\\.md\\'"                            . markdown-mode) ;; fyi: there is a markdown-ts-mode
+         ("\\.md\\'"                            . gfm-mode) ;; fyi: there is a markdown-ts-mode
          ("\\.cs\\'"                            . csharp-ts-mode)
          ("\\.asp\\'"                           . html-mode)
          ;;("\\.aspx\\'"                        . html-helper-mode)
