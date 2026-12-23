@@ -13,6 +13,7 @@
 ;; - PATH setup via `path-helper'.
 ;; - GNU `gls' detection for `dired' (with `ls-lisp' fallback).
 ;; - GUI font and initial frame sizing.
+;; - `agent-shell' Antigravity ACP command override (`/usr/local/bin/jetski').
 
 ;;; Code:
 
@@ -92,6 +93,10 @@
 (setq initial-frame-alist
       '((top . 10) (left . 10)
         (height . 42) (width . 148)))
+
+(defvar agent-shell-antigravity-acp-command)
+(with-eval-after-load 'agent-shell-antigravity
+  (setq agent-shell-antigravity-acp-command '("/usr/local/bin/jetski" "acp")))
 
 (provide 'dpc-sys-darwin)
 
