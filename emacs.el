@@ -1947,6 +1947,10 @@ CitC tracks every version, so Emacs backup files just litter the workspace."
                      "Rules=@{PSUseConsistentIndentation=@{Enable=$true; IndentationSize=2}} }")))
     (setf (alist-get 'powershell-mode apheleia-mode-alist) 'pwsh-format)
     (setf (alist-get 'powershell-ts-mode apheleia-mode-alist) 'pwsh-format))
+  ;; Note: `hs-special-modes-alist' is deprecated (not removed) in Emacs 31.1.
+  ;; Unlike `csharp-ts-mode', `powershell-mode' is not a tree-sitter mode, so
+  ;; Emacs 31.1 does not auto-configure hideshow for it.
+  ;; TODO: convert to buffer-local `hs-*' variables once on Emacs 31.1+ everywhere.
   (eval-after-load "hideshow"
     '(progn
       ;; hideshow for powershell
