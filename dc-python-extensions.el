@@ -169,7 +169,7 @@ python-mode-hook before `eglot-ensure'."
 ;; between `basedpyright' and `ty' on the fly—useful for comparing diagnostics
 ;; or matching a project's CI—and restarts Eglot automatically.
 
-(defvar dc-pe/python-lsp-server 'basedpyright
+(defvar dc-pe/python-lsp-server 'ty
   "Which Python language server to use with Eglot: `basedpyright' or `ty'.")
 
 (defun dc-pe--python-lsp-command (_interactive _project)

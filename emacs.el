@@ -998,22 +998,18 @@ eglot, especially with python files."
                (eq 'json-mode key))))
          eglot-server-programs))
 
-  ;; 20260404 - python: use Basedpyright via uvx for full intelligence and M-. support.
+  ;; 20261223
   ;;
-  ;; 20260704 - this command is correct, but on first startup of a new version it can
-  ;; take longer than 30s to install on my meager personal PC.  So one might need to
-  ;; "pre-run" the command  'uvx --from basedpyright basedpyright-langserver --stdio'
-  ;; in the working directory, before using eglot in emacs with a python buffer.
-  ;; If not, the symptom in emacs is an apparent hang on opening the python buffer.
-  ;;
-  ;; 20261128 - I also added ty LSP (works with PEP-723) as an option
-  ;;
+  ;; eglot will pick the first available LSP (ty if installed, else basedpyright), or prompt
+  ;; to choose when invoked with `M-x eglot'. Notes: (1) dc-python-extensions provides
+  ;; dc-pe/switch-python-lsp , which performs a similar function. (2) on first startup of a
+  ;; uvx command, a download+install can take 30s or more.  the symptom in emacs is an
+  ;; apparent hang on opening the python buffer. ty is local so is faster.
   (add-to-list 'eglot-server-programs
-               '((python-mode python-ts-mode) . ("uvx" "--from" "basedpyright" "basedpyright-langserver" "--stdio")))
-
-  ;; NOTE: you still must invoke M-x eglot to start the server. or `eglot-ensure'
-  ;; in the mode hook.
-  ;;
+               `((python-mode python-ts-mode)
+                 . ,(eglot-alternatives
+                     '(("ty" "server")
+                       ("uvx" "--from" "basedpyright" "basedpyright-langserver" "--stdio")))))
 
   ;; eglot things to explore:
   ;; eglot-find-[declaration,implementation,typeDefinition]
@@ -1025,7 +1021,7 @@ eglot, especially with python files."
   ;;
   ;; But eglot-format-buffer can get confused, and overwrite code.
   ;; In my experience it can result in lost data. Avoid!
-
+  ;;
   ;; Really I should be making advice to block eglot-format-buffer
   ;; from executing at all.
 
