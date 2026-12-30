@@ -2487,6 +2487,11 @@ more information."
               ;; Disable auto-popups while typing prose, while keeping Corfu
               ;; available on demand via TAB (e.g. for /commands or @files).
               corfu-auto nil)
+  ;; `global-corfu-mode' may have enabled `corfu-mode' before this hook ran,
+  ;; leaving `corfu-auto--post-command' attached; cycle it so `corfu-auto nil' takes effect.
+  (when (bound-and-true-p corfu-mode)
+    (corfu-mode -1)
+    (corfu-mode 1))
   (add-hook 'shell-maker-finish-output-hook
             #'dpc/agent-shell-scroll-to-bottom nil t))
 
