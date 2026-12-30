@@ -574,13 +574,19 @@
   :defer t
   :commands (fzf fzf-find-file)
   :bind (("C-x j" . fzf));; or should I use fzf-find-file? not sure.
-  :config (setq fzf/args "-x --color bw --print-query --margin=1,0 --no-hscroll"
-                fzf/executable "fzf"
-                fzf/git-grep-args "-i --line-number %s"
-                ;; command used for `fzf-grep-*` functions
-                fzf/grep-command "rg --no-heading -nH"
-                ;; fzf/grep-command "grep -nrH")
-                ))
+  :config
+  ;; Sorting fzf output by modified time requires an external file lister (rg)
+  ;; via FZF_DEFAULT_COMMAND plus --tiebreak=index so fzf preserves that order
+  ;; instead of breaking ties by shortest path length.
+  (let ((has-rg (executable-find "rg")))
+    (when has-rg
+      (setenv "FZF_DEFAULT_COMMAND" "rg --files --sortr modified"))
+    (setq fzf/args (concat "-x --color bw --print-query --margin=1,0 --no-hscroll"
+                           (if has-rg " --tiebreak=index" ""))
+          fzf/executable "fzf"
+          fzf/git-grep-args "-i --line-number %s"
+          ;; command used for `fzf-grep-*` functions
+          fzf/grep-command (if has-rg "rg --no-heading -nH" "grep -nrH"))))
 
 (defun dino-rego-mode-fn ()
   (display-line-numbers-mode)
@@ -2477,7 +2483,10 @@ more information."
 (defun dpc/agent-shell-mode-hook-fn ()
   "Buffer-local settings for `agent-shell-mode'."
   (setq-local show-trailing-whitespace nil
-              scroll-conservatively 101)
+              scroll-conservatively 101
+              ;; Disable auto-popups while typing prose, while keeping Corfu
+              ;; available on demand via TAB (e.g. for /commands or @files).
+              corfu-auto nil)
   (add-hook 'shell-maker-finish-output-hook
             #'dpc/agent-shell-scroll-to-bottom nil t))
 
