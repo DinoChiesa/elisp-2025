@@ -2522,10 +2522,14 @@ more information."
   ;; To set up default model and api key. There are two different variables,
   ;; -default-config-options to set the model and -authentication for the API
   ;; key.
-  (if-let* ((default-model (dc-gemini/get-config-property "default-model")))
-      (setq agent-shell-antigravity-default-config-options
-            `(("model" . ,default-model)))
-    (message "No model found for Gemini"))
+  (let* ((default-model (dc-gemini/get-config-property "default-model"))
+         (thinking-level (or (dc-gemini/get-config-property "thinking-level")
+                             "medium"))
+         (options (list (cons "thought_level" thinking-level))))
+    (if default-model
+        (push (cons "model" default-model) options)
+      (message "No model found for Gemini"))
+    (setq agent-shell-antigravity-default-config-options options))
 
   (when (not (dino-is-work-system))
     (if-let* ((api-key (dc-gemini/get-config-property "apikey")))
