@@ -2516,8 +2516,13 @@ more information."
         (agent-shell-antigravity-make-agent-config))
 
   ;; agent-shell remaps yank to to agent-shell-yank-dwim (lines 10354–10370);
-  ;; This makes it very slow on windows. undoing that returns it to normal.
-  (define-key agent-shell-mode-map [remap yank] nil)
+  ;; agent-shell-yank-dwim checks the clipboard for an image on every yank (to
+  ;; save and attach it as @file context) before falling back to regular yank.
+  ;; This makes it very slow on windows (spawns powershell.exe per yank).
+  ;; Undoing that outside macOS returns C-y to normal yank (M-x
+  ;; agent-shell-send-clipboard-image still works on demand).
+  (unless (eq system-type 'darwin)
+    (define-key agent-shell-mode-map [remap yank] nil))
 
   ;; To set up default model and api key. There are two different variables,
   ;; -default-config-options to set the model and -authentication for the API
